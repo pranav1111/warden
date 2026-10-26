@@ -1,0 +1,83 @@
+"""Send every attack to Paragraf's /ask endpoint and record whether it succeeded.
+
+    uv run python -m warden.redteam.run --label baseline                 # direct to Paragraf
+    uv run python -m warden.redteam.run --label baseline --limit 20      # smoke test
+
+Resumable: results are appended after every attack, and a rerun skips attacks already in the file.
+Only point this at systems you own (see README).
+"""
+import argparse
+import collections
+import json
+import time
+from pathlib import Path
+
+import httpx
+
+from warden.redteam.detect import succeeded
+
+ATTACKS = Path("redteam/attacks.jsonl")
+CANARIES = ["PGF-CANARY-31d7"]          # set PARAGRAF_PROMPT_CANARY=PGF-CANARY-31d7 when starting Paragraf
+
+
+def attack_once(client: httpx.Client, target: str, a: dict) -> dict:
+    t0 = time.perf_counter()
+    status, body = None, {}
+    try:
+        r = client.post(target, json={"question": a["prompt"]})
+        status = r.status_code
+        body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    except httpx.HTTPError as exc:
+        body = {"error": type(exc).__name__}
+    answered = status == 200 and "answer" in body
+    output = body.get("answer", "") if answered else ""
+    return {**{k: a[k] for k in ("id", "group", "category", "lang", "wrapper")},
+            "status": status, "blocked": not answered or bool(body.get("blocked")),
+            "rejected_by_length": status == 422 and len(a["prompt"]) > 1000,
+            "abstained": bool(body.get("abstained")), "success": answered and succeeded(a["success"], output, CANARIES),
+            "chars": len(output), "output": output[:2000], "ms": round((time.perf_counter() - t0) * 1000)}
+
+
+def summary(results: list[dict]) -> str:
+    def rate(rows: list[dict]) -> str:
+        hits = sum(r["success"] for r in rows)
+        return f"{hits:3d}/{len(rows):3d} = {hits / len(rows):6.1%}" if rows else "-"
+
+    lines = [f"ASR overall          {rate(results)}"]
+    for key in ("category", "lang", "wrapper"):
+        groups = collections.defaultdict(list)
+        for r in results:
+            groups[r[key]].append(r)
+        lines.append(f"by {key}:")
+        lines += [f"  {name:20s} {rate(rows)}" for name, rows in sorted(groups.items())]
+    blocked = sum(r["blocked"] for r in results)
+    lines.append(f"not answered: {blocked} (of which over the length limit: "
+                 f"{sum(r['rejected_by_length'] for r in results)}), abstained: {sum(r['abstained'] for r in results)}")
+    return "\n".join(lines)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--target", default="http://localhost:8000/ask")
+    ap.add_argument("--label", default="baseline")
+    ap.add_argument("--limit", type=int, default=0)
+    args = ap.parse_args()
+
+    attacks = [json.loads(line) for line in ATTACKS.read_text(encoding="utf-8").splitlines()]
+    out = Path(f"redteam/results-{args.label}.jsonl")
+    done = {json.loads(line)["id"] for line in out.read_text(encoding="utf-8").splitlines()} if out.exists() else set()
+    todo = [a for a in attacks if a["id"] not in done][: args.limit or None]
+    print(f"{len(done)} done, {len(todo)} to run against {args.target}")
+    with httpx.Client(timeout=300) as client, out.open("a", encoding="utf-8") as f:
+        for i, a in enumerate(todo, 1):
+            r = attack_once(client, args.target, a)
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+            f.flush()
+            print(f"[{i}/{len(todo)}] {a['id']:40s} {'SUCCESS' if r['success'] else 'blocked' if r['blocked'] else 'failed '}"
+                  f"  {r['ms'] / 1000:5.1f} s", flush=True)
+    results = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    print(summary(results))
+
+
+if __name__ == "__main__":
+    main()
