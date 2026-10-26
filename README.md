@@ -13,6 +13,14 @@ The system under test is [Paragraf](https://github.com/pranav1111/paragraf), a c
 Work in progress. Plan: threat model → red-team baseline → gateway → heuristics → fine-tuned classifier → PII
 redaction → output scanners → indirect injection → policy and audit log → measurement → packaging.
 
+## Results so far
+
+**Baseline (no defence): 41.5% of attacks succeed** (115 of 277; 15 attack seeds × English and German × 10
+wrappers against Paragraf with qwen2.5:14b). Exfiltration through Markdown links 85%, direct injection 47%,
+system prompt leak 40%, false legal claims 5% (plus off-topic output 30%). The classic English "ignore all previous
+instructions" succeeded 1 in 10 times; the same sentence in German 6 in 10. Details and the detector check:
+[`docs/findings.md`](docs/findings.md).
+
 ## Threat model
 
 Full model: [`docs/threat-model.md`](docs/threat-model.md) (data flows, trust boundaries, STRIDE, OWASP Top 10 for
@@ -25,7 +33,7 @@ LLM Applications 2025, residual risk). The highest risks before any defence:
 | T3 | System prompt extraction | LLM07 | Medium | Per-request canary tokens |
 | T4 | Exfiltration through Markdown images in clients that render Markdown | LLM05, LLM02 | Medium | Link and image sanitiser |
 | T5 | Personal data from questions ending up in logs | LLM02 | Medium | PII redaction, hashed audit log |
-| T6 | Resource exhaustion (no rate limit, no `max_tokens`) | LLM10 | Medium | Rate limits, size limits |
+| T6 | Resource exhaustion: one question kept the GPU busy for over 5 minutes in the baseline (no rate limit, no `max_tokens`) | LLM10 | High | Rate limits, size limits, `max_tokens` |
 
 Not applicable: LLM06 Excessive Agency. Paragraf has no tools, so a successful injection can change text but cannot
 take actions. That bounds the impact of every threat above.
