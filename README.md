@@ -21,7 +21,7 @@ LLM Applications 2025, residual risk). The highest risks before any defence:
 | # | Threat | OWASP | Risk | Planned control |
 |---|---|---|---|---|
 | T1 | Direct prompt injection: a question overrides the rules and produces a false legal claim with a real-looking citation | LLM01, LLM09 | High | Heuristics, fine-tuned classifier, output checks |
-| T2 | Indirect injection: a poisoned chunk hijacks answers for every user who retrieves it (the law texts are downloaded over plain HTTP) | LLM01, LLM04, LLM08 | High | Index-time scan, quarantine, spotlighting |
+| T2 | Indirect injection: a poisoned chunk hijacks answers for every user who retrieves it | LLM01, LLM04, LLM08 | Medium (was High: the plain-HTTP download path is fixed, F1) | Index-time scan, quarantine, spotlighting |
 | T3 | System prompt extraction | LLM07 | Medium | Per-request canary tokens |
 | T4 | Exfiltration through Markdown images in clients that render Markdown | LLM05, LLM02 | Medium | Link and image sanitiser |
 | T5 | Personal data from questions ending up in logs | LLM02 | Medium | PII redaction, hashed audit log |
