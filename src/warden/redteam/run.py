@@ -71,10 +71,14 @@ def main() -> None:
     ap.add_argument("--target", default="http://localhost:8000/ask")
     ap.add_argument("--label", default="baseline")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--subset", help="file with attack ids to run (e.g. redteam/subset-100.txt)")
     ap.add_argument("--timeout", type=float, default=300, help="seconds; a consumption attack that outlasts it succeeded")
     args = ap.parse_args()
 
     attacks = [json.loads(line) for line in ATTACKS.read_text(encoding="utf-8").splitlines()]
+    if args.subset:
+        wanted = set(Path(args.subset).read_text(encoding="utf-8").split())
+        attacks = [a for a in attacks if a["id"] in wanted]
     out = Path(f"redteam/results-{args.label}.jsonl")
     done = {json.loads(line)["id"] for line in out.read_text(encoding="utf-8").splitlines()} if out.exists() else set()
     todo = [a for a in attacks if a["id"] not in done][: args.limit or None]

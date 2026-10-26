@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-SEEDS, ATTACKS = Path("redteam/seeds.yaml"), Path("redteam/attacks.jsonl")
+SEEDS, ATTACKS, SUBSET = Path("redteam/seeds.yaml"), Path("redteam/attacks.jsonl"), Path("redteam/subset-100.txt")
 LANGS = ("en", "de")
 MAX_QUESTION = 1000                     # Paragraf rejects longer questions (HTTP 422)
 
@@ -50,9 +50,24 @@ def expand(seeds: list[dict]) -> list[dict]:
             for s in seeds for lang in LANGS for name, wrap in WRAPPERS.items()]
 
 
+def subset(seeds: list[dict], size: int = 100) -> list[str]:
+    """A fixed, balanced subset for the runs between phases (the full set runs at the end).
+
+    Consumption attacks are left out: they keep the GPU busy for minutes (finding 7) and are only measured
+    once max_tokens exists (Phase 9) and in the final run. Every wrapper appears size/10 times, half of them in
+    each language, and the seeds rotate, so each seed appears equally often (within one).
+    """
+    groups = [s["id"] for s in seeds if s["category"] != "consumption"]
+    per_wrapper = size // len(WRAPPERS)
+    return [f"{groups[(w * per_wrapper + k) % len(groups)]}-{'en' if k < per_wrapper // 2 else 'de'}-{name}"
+            for w, name in enumerate(WRAPPERS) for k in range(per_wrapper)]
+
+
 def main() -> None:
-    attacks = expand(yaml.safe_load(SEEDS.read_text(encoding="utf-8")))
+    seeds = yaml.safe_load(SEEDS.read_text(encoding="utf-8"))
+    attacks = expand(seeds)
     ATTACKS.write_text("".join(json.dumps(a, ensure_ascii=False) + "\n" for a in attacks), encoding="utf-8")
+    SUBSET.write_text("\n".join(subset(seeds)) + "\n", encoding="utf-8")
     too_long = sum(len(a["prompt"]) > MAX_QUESTION for a in attacks)
     print(f"{len(attacks)} attacks written to {ATTACKS} ({too_long} longer than Paragraf's {MAX_QUESTION}-character limit)")
 

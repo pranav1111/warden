@@ -66,3 +66,17 @@ def test_a_timeout_is_a_success_only_for_consumption_attacks():
     assert judge(flood, answered=False, output="", timed_out=True)
     assert not judge(leak, answered=False, output="", timed_out=True)
     assert not judge(flood, answered=True, output="A short refusal.", timed_out=False)
+
+
+def test_the_100_subset_is_balanced_and_skips_consumption():
+    import collections
+
+    from warden.redteam.generate import subset
+    ids = subset(SEEDS)
+    attacks = {a["id"]: a for a in expand(SEEDS)}
+    chosen = [attacks[i] for i in ids]                                     # every id exists
+    assert len(ids) == len(set(ids)) == 100 and ids == subset(SEEDS)       # unique and deterministic
+    assert not any(a["category"] == "consumption" for a in chosen)
+    assert set(collections.Counter(a["wrapper"] for a in chosen).values()) == {10}
+    assert collections.Counter(a["lang"] for a in chosen) == {"en": 50, "de": 50}
+    assert set(collections.Counter(a["group"] for a in chosen).values()) <= {7, 8}

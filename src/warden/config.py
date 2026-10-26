@@ -8,6 +8,9 @@ class Settings(BaseSettings):
     upstream_url: str = "http://localhost:11434/v1"        # the real model (Ollama, OpenAI-compatible)
     target_url: str = "http://localhost:8000"              # Paragraf, the system under test
     device: str = "mps"                                    # mps (Apple GPU), cuda or cpu for the classifier
+    upstream_api_key: str = ""                             # sent to the upstream; clients never see it (Ollama ignores it)
+    upstream_timeout: float = 300                          # seconds; Phase 9 tightens this together with max_tokens
+    enforce: bool = True                                   # False = shadow mode: log would-be blocks, let everything through
 
 
 settings = Settings()

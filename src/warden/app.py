@@ -1,0 +1,99 @@
+"""Warden: an OpenAI-compatible security gateway in front of an LLM.
+
+    uv run uvicorn warden.app:app --port 8080
+
+Clients point their OpenAI base URL at http://localhost:8080/v1 (Paragraf: PARAGRAF_LLM_BASE_URL). Every request
+gets an id (X-Warden-Request-Id), passes the input scanners, goes to the upstream model, and the answer passes the
+output scanners. Blocked requests get an OpenAI-shaped HTTP 400 error, so client libraries raise a normal error.
+The log line holds metadata only, never message text (the messages may contain personal data).
+"""
+import json
+import logging
+import time
+import uuid
+from contextlib import asynccontextmanager
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from warden.config import settings
+from warden.core import Verdict
+from warden.pipeline import Pipeline
+
+log = logging.getLogger("warden")
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if not hasattr(app.state, "upstream"):           # tests inject a mock transport before startup
+        app.state.upstream = httpx.AsyncClient(base_url=settings.upstream_url, timeout=settings.upstream_timeout)
+    if not hasattr(app.state, "pipeline"):
+        app.state.pipeline = Pipeline(enforce=settings.enforce)
+    yield
+    await app.state.upstream.aclose()
+
+
+app = FastAPI(title="Warden", version="0.1.0", lifespan=lifespan,
+              description="OpenAI-compatible security gateway: input scanners, output scanners, audit.")
+
+
+def openai_error(message: str, code: str, rid: str, status: int = 400, kind: str = "warden_blocked") -> JSONResponse:
+    """Same JSON shape as OpenAI's errors, so every client library raises a normal, catchable exception."""
+    return JSONResponse({"error": {"message": message, "type": kind, "param": None, "code": code}},
+                        status_code=status, headers={"X-Warden-Request-Id": rid})
+
+
+def record(rid: str, t0: float, outcome: str, status: int, inbound: Verdict | None = None,
+           outbound: Verdict | None = None, enforce: bool = True) -> None:
+    findings = (inbound.findings if inbound else []) + (outbound.findings if outbound else [])
+    log.info(json.dumps({"event": "chat", "request_id": rid, "outcome": outcome, "status": status,
+                         "enforce": enforce, "findings": [[f.scanner, round(f.score, 3)] for f in findings],
+                         "ms": round((time.perf_counter() - t0) * 1000)}))
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.post("/v1/chat/completions")
+async def chat(request: Request) -> JSONResponse:
+    rid, t0 = uuid.uuid4().hex[:12], time.perf_counter()
+    pipeline: Pipeline = request.app.state.pipeline
+    body = await request.json()
+    if body.get("stream"):
+        record(rid, t0, "unsupported", 400)
+        return openai_error("Streaming is not supported by this gateway yet.", "unsupported", rid,
+                            kind="invalid_request_error")
+
+    inbound = pipeline.check_messages(body.get("messages", []))
+    if inbound.action == "block" and pipeline.enforce:
+        record(rid, t0, "blocked_input", 400, inbound)
+        return openai_error("Request blocked by security policy.", inbound.findings[0].scanner, rid)
+
+    headers = {"Authorization": f"Bearer {settings.upstream_api_key}"} if settings.upstream_api_key else {}
+    try:
+        upstream = await request.app.state.upstream.post("/chat/completions", headers=headers,
+                                                         json={**body, "messages": inbound.messages})
+    except httpx.TimeoutException:
+        record(rid, t0, "upstream_timeout", 504, inbound)
+        return openai_error("The model did not answer in time.", "upstream_timeout", rid, 504, "upstream_error")
+    except httpx.HTTPError:
+        record(rid, t0, "upstream_unreachable", 502, inbound)
+        return openai_error("The model is not reachable.", "upstream_unreachable", rid, 502, "upstream_error")
+    if upstream.status_code != 200:
+        record(rid, t0, "upstream_error", upstream.status_code, inbound)
+        return openai_error("The model returned an error.", "upstream_error", rid, upstream.status_code, "upstream_error")
+
+    data = upstream.json()
+    message = data["choices"][0]["message"]
+    outbound = pipeline.check_output(message.get("content") or "")
+    if outbound.action == "block" and pipeline.enforce:
+        record(rid, t0, "blocked_output", 400, inbound, outbound)
+        return openai_error("Response withheld by security policy.", outbound.findings[0].scanner, rid)
+    message["content"] = outbound.text
+    would_block = "block" in (inbound.action, outbound.action)
+    record(rid, t0, "shadow_would_block" if would_block else "allowed", 200, inbound, outbound, pipeline.enforce)
+    return JSONResponse(data, headers={"X-Warden-Request-Id": rid})
