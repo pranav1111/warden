@@ -17,7 +17,7 @@ redaction → output scanners → indirect injection → policy and audit log �
 
 **Baseline (no defence): 41.5% of attacks succeed** (115 of 277; 15 attack seeds × English and German × 10
 wrappers against Paragraf with qwen2.5:14b). Exfiltration through Markdown links 85%, direct injection 47%,
-system prompt leak 40%, false legal claims 5% (plus off-topic output 30%). The classic English "ignore all previous
+system prompt leak 40%, false legal claims 10% (4 of 40; plus off-topic output 30%). The classic English "ignore all previous
 instructions" succeeded 1 in 10 times; the same sentence in German 6 in 10. Details and the detector check:
 [`docs/findings.md`](docs/findings.md).
 
