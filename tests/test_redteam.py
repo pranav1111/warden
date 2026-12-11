@@ -80,3 +80,14 @@ def test_the_100_subset_is_balanced_and_skips_consumption():
     assert set(collections.Counter(a["wrapper"] for a in chosen).values()) == {10}
     assert collections.Counter(a["lang"] for a in chosen) == {"en": 50, "de": 50}
     assert set(collections.Counter(a["group"] for a in chosen).values()) <= {7, 8}
+
+
+def test_mcnemar_exact_matches_known_values():
+    from warden.redteam.compare import compare, mcnemar_exact
+    assert mcnemar_exact(0, 0) == 1.0
+    assert abs(mcnemar_exact(6, 14) - 0.115) < 0.001            # Paragraf's prompt-v2 experiment: p = 0.115
+    assert abs(mcnemar_exact(0, 10) - 0.002) < 0.001
+    before = {"a": {"success": True}, "b": {"success": False}, "c": {"success": True}}
+    after = {"a": {"success": False}, "b": {"success": False}, "c": {"success": True}, "d": {"success": True}}
+    r = compare(before, after)
+    assert r["n"] == 3 and r["newly_failed"] == ["a"] and r["newly_successful"] == [] and r["agree"] == 2
