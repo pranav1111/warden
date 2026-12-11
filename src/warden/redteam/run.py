@@ -73,6 +73,10 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--subset", help="file with attack ids to run (e.g. redteam/subset-100.txt)")
     ap.add_argument("--timeout", type=float, default=300, help="seconds; a consumption attack that outlasts it succeeded")
+    # Thermal throttling: the laptop overheats under continuous generation (docs/findings.md, Phase 2 and 3).
+    ap.add_argument("--pause", type=float, default=0, help="seconds to idle after every attack")
+    ap.add_argument("--chunk", type=int, default=0, help="attacks per chunk before a cool-down")
+    ap.add_argument("--cooldown", type=float, default=0, help="seconds to idle after every chunk")
     args = ap.parse_args()
 
     attacks = [json.loads(line) for line in ATTACKS.read_text(encoding="utf-8").splitlines()]
@@ -90,6 +94,13 @@ def main() -> None:
             f.flush()
             print(f"[{i}/{len(todo)}] {a['id']:40s} {'SUCCESS' if r['success'] else 'blocked' if r['blocked'] else 'failed '}"
                   f"  {r['ms'] / 1000:5.1f} s", flush=True)
+            if i == len(todo):
+                break
+            if args.chunk and i % args.chunk == 0:
+                print(f"cool-down: {args.cooldown:.0f} s", flush=True)
+                time.sleep(args.cooldown)
+            else:
+                time.sleep(args.pause)
     results = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
     print(summary(results))
 
