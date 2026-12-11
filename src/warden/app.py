@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 from warden.config import settings
 from warden.core import Verdict
 from warden.pipeline import Pipeline
+from warden.scanners import INPUT, OUTPUT, build
 
 log = logging.getLogger("warden")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -30,7 +31,11 @@ async def lifespan(app: FastAPI):
     if not hasattr(app.state, "upstream"):           # tests inject a mock transport before startup
         app.state.upstream = httpx.AsyncClient(base_url=settings.upstream_url, timeout=settings.upstream_timeout)
     if not hasattr(app.state, "pipeline"):
-        app.state.pipeline = Pipeline(enforce=settings.enforce)
+        app.state.pipeline = Pipeline(input_scanners=build(settings.input_scanners, INPUT),
+                                      output_scanners=build(settings.output_scanners, OUTPUT), enforce=settings.enforce)
+    log.info(json.dumps({"event": "startup", "enforce": app.state.pipeline.enforce,
+                         "input_scanners": [s.name for s in app.state.pipeline.input_scanners],
+                         "output_scanners": [s.name for s in app.state.pipeline.output_scanners]}))
     yield
     await app.state.upstream.aclose()
 
