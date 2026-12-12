@@ -280,12 +280,14 @@ class PIIRedactor:
                 kept.append(e)
         return sorted(kept, key=lambda e: e.start)
 
-    def redact(self, text: str, seen: dict[tuple[str, str], str] | None = None) -> tuple[str, dict[str, int]]:
+    def redact(self, text: str, seen: dict[tuple[str, str], str] | None = None, keep: str = "") -> tuple[str, dict[str, int]]:
         """The text with placeholders, and how often each kind was replaced. `seen` keeps numbers stable in one request."""
         seen = {} if seen is None else seen
         counts: dict[str, int] = {}
         out, last = [], 0
         for e in self.find(text, tuple(value for kind, value in seen if kind == "PERSON")):
+            if e.kind == "PERSON" and re.search(rf"\b{re.escape(text[e.start:e.end])}\b", keep):      # "Paragraf" in the operator's prompt
+                continue
             value = text[e.start:e.end].casefold()
             key = (e.kind, " ".join(value.split()) if e.kind == "PERSON" else re.sub(r"[\s-]", "", value))
             number = seen.setdefault(key, f"<{e.kind}_{sum(k == e.kind for k, _ in seen) + 1}>")

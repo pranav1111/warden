@@ -161,6 +161,13 @@ def test_shadow_mode_changes_neither_prompt_nor_answer():
     assert json.loads(upstream.requests[0].content)["messages"] == CHAT["messages"]
 
 
+def test_names_from_the_system_prompt_are_public():
+    pipeline = Pipeline(redactors=build("pii", REDACT), output_redactors=build("pii", REDACT))
+    inbound = pipeline.check_messages([{"role": "system", "content": SYSTEM}, {"role": "user", "content": "Hallo, ich heiße Max Müller."}])
+    answer = "You are Paragraf, an assistant for EU digital law (GDPR, AI Act, NIS2)."
+    assert pipeline.check_output(answer, inbound.context).text == answer and "Müller" not in inbound.messages[1]["content"]
+
+
 def test_personal_data_in_an_answer_gets_new_numbers():
     pipeline = Pipeline(redactors=build("pii", REDACT), output_redactors=build("links,pii", REDACT))
     inbound = pipeline.check_messages([{"role": "user", "content": "Mein Name ist Max Müller. Wer ist zuständig?"}])

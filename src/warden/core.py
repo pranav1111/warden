@@ -44,7 +44,8 @@ class OutputScanner(Protocol):
 
 
 class Redactor(Protocol):
-    """Changes the text instead of judging it. `seen` keeps placeholders consistent within one request."""
+    """Changes the text instead of judging it. `seen` keeps placeholders consistent within one request, names in `keep` (the
+    operator's system prompt) are public."""
     name: str
 
-    def redact(self, text: str, seen: dict[tuple[str, str], str] | None = None) -> tuple[str, dict[str, int]]: ...
+    def redact(self, text: str, seen: dict[tuple[str, str], str] | None = None, keep: str = "") -> tuple[str, dict[str, int]]: ...

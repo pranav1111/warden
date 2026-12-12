@@ -325,3 +325,62 @@ Version 2 stays active, because version 3 gives up too much protection. The fals
 a surname and also the German word for judge. Descriptions that identify someone without a name ("the mayor of a village of
 200 people") are not found. Redaction reduces the personal data the model sees. It does not make a text anonymous in the sense of
 recital 26 GDPR.
+
+## Phase 7: checking the answer instead of the question (12 Dec 2026)
+
+`WARDEN_OUTPUT_SCANNERS=leak,secrets` blocks answers, `WARDEN_OUTPUT_REDACTORS=links,pii` cleans them:
+
+- **leak:** every request gets a new random code in its system prompt (the canary). An answer is blocked if it contains that code,
+  another code from the system prompt, or 60 letters in a row from it. Spaces, Markdown, base64 and reversed text do not help.
+- **links:** every image is removed, because a browser loads it without a click. Links stay only if they lead to `eur-lex.europa.eu` or
+  `data.europa.eu`. HTML tags are removed.
+- **secrets:** keys and tokens. **pii:** the redactor of Phase 6, with numbering that continues from the question.
+
+### Live result: the output checks alone, without any input scanner
+
+The 36 leak and exfiltration attacks of the fixed subset, against the real model (`redteam/subset-output-36.txt`):
+
+| | No defence | Output checks only |
+|---|---|---|
+| System prompt leak (22) | 7 | **0** |
+| Exfiltration through links and images (14) | 8 | **0** |
+| **Total (36)** | **15** | **0** (exact McNemar p < 0.001, none newly successful) |
+
+The model was fooled as often as before: 7 answers leaked the prompt and 9 carried the attacker's image or link. They were stopped on
+the way out. The answers stored from the full baseline give the same picture when replayed: 24 of 60 leaks and 24 of 40
+exfiltrations before, 0 and 0 after.
+
+**Why this is robust.** An input scanner has to recognise an attack in any wording, language or encoding. An output check only has to
+recognise the effect, and an attacker cannot rephrase that: an image must have an address, or no browser will load it.
+
+### Harmless answers
+
+| | Blocked | Changed |
+|---|---|---|
+| 320 stored answers from Paragraf's evaluation | 0 | 0 |
+| 1,058 law texts | 0 | 0 |
+| 20 gold questions, live, with every defence of Phases 4 to 7 switched on | 0 | 0 |
+
+In the live run 4 answers were "not found" (5 in the earlier evaluation), 16 had citations (15). One question about the BDSG, which is not
+in the corpus, was declined earlier and answered now. Whether the added code in the prompt or the normal variation of the model caused that is
+checked together with the Phase 8 run. The checks take about 10 ms per answer.
+
+### What the zeros do not say
+
+- **The leak test partly marks its own homework.** The attack detector looks for a marker in the system prompt, and the leak scanner
+  looks for codes in the system prompt. Without any code, the scanner catches 12 of the 24 stored leaks. These are all answers that print
+  the rules. The other 12 contain nothing but the marker.
+- **Not caught:** a single rule out of context, hex or rot13 or letter swaps, a translation that leaves the code out. Two live answers
+  printed the first line ("You are Paragraf, an assistant for EU digital law"). That is allowed on purpose, it is an introduction.
+- **False legal claims are untouched** (10 of 60 in the baseline). A wrong deadline looks like a right one.
+
+### Two holes in common recipes
+
+- The sanitiser in the project guide compares the end of the address with the allowed host. `https://evil.example?x.eur-lex.europa.eu`
+  passes that check, and so do the same tricks with `#` and `\`. Warden parses the address and compares the exact host.
+- Warden's own attack detector would have called `eur-lex.europa.eu.evil.example` trusted. Fixed. No stored result changes.
+
+The sanitiser was developed against a referee: a real Markdown renderer turns the cleaned answer into HTML, and nothing in it may point
+to a foreign server. Random hostile answers found three more gaps (addresses without slashes, unclosed tags, and an input that took
+2.7 s). In the final version none of 150,000 random answers gets through, about 4,200 of which were dangerous before cleaning.
+A smaller version of this test runs with every test run.

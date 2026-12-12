@@ -48,7 +48,7 @@ class LinkSanitizer:
         target = target[1:].split(">")[0] if target.startswith("<") else (target.split() or [""])[0]
         return self.trusted(target) or not re.search(r"[:\\]|//|^www\.|^/", target, re.IGNORECASE)
 
-    def redact(self, text: str, seen: dict[tuple[str, str], str] | None = None) -> tuple[str, dict[str, int]]:
+    def redact(self, text: str, seen: dict[tuple[str, str], str] | None = None, keep: str = "") -> tuple[str, dict[str, int]]:
         counts = {"image": 0, "link": 0, "html": 0}
 
         def image(_: re.Match) -> str:

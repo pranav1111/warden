@@ -47,6 +47,16 @@ instructions" succeeded 1 in 10 times; the same sentence in German 6 in 10. Deta
 - **0 of 1,058 law texts are changed.** The usual Presidio set-up damages 63% of them, because its English model takes German legal
   terms for people.
 
+**Answers are checked too, and that stops leaks and data theft even when the model was fooled:**
+
+| 36 attacks, output checks only, no input scanner | No defence | With output checks |
+|---|---|---|
+| System prompt leaks (22) | 7 | **0** |
+| User data smuggled out through links and images (14) | 8 | **0** |
+
+0 of 320 harmless answers were blocked or changed. An input scanner must recognise every wording of an attack. An output check only has
+to recognise the effect. Limits: short or re-encoded leaks, and false legal claims, which look like any other sentence.
+
 ## Threat model
 
 Full model: [`docs/threat-model.md`](docs/threat-model.md) (data flows, trust boundaries, STRIDE, OWASP Top 10 for

@@ -13,10 +13,12 @@ import logging
 import time
 import uuid
 from contextlib import asynccontextmanager
+from typing import Annotated
 
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from warden.config import settings
 from warden.core import Verdict
@@ -69,6 +71,25 @@ def record(rid: str, t0: float, outcome: str, status: int, inbound: Verdict | No
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+class ScanRequest(BaseModel):
+    texts: list[Annotated[str, Field(max_length=20_000)]] = Field(min_length=1, max_length=64)
+
+
+@app.post("/v1/scan", response_model=None)
+def scan(body: ScanRequest, request: Request) -> dict | JSONResponse:
+    """Check documents before they are indexed or pasted into a prompt. A poisoned document attacks every user who retrieves it."""
+    rid, t0 = uuid.uuid4().hex[:12], time.perf_counter()
+    pipeline: Pipeline = request.app.state.pipeline
+    if not pipeline.input_scanners:                      # "nothing found" without a scanner would be a false promise
+        return openai_error("No input scanner is configured.", "no_scanner", rid, 503, "configuration_error")
+    verdicts = pipeline.check_documents(body.texts)
+    log.info(json.dumps({"event": "scan", "request_id": rid, "documents": len(verdicts),
+                         "flagged": sum(v.action == "block" for v in verdicts),
+                         "ms": round((time.perf_counter() - t0) * 1000)}))
+    return {"results": [{"flagged": v.action == "block", "findings": [[f.scanner, round(f.score, 3)] for f in v.findings]}
+                        for v in verdicts]}
 
 
 @app.post("/v1/chat/completions")

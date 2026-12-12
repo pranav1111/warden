@@ -41,10 +41,18 @@ class Pipeline:
                           user_text="\n".join(text_of(m) for m in messages if m.get("role") not in OPERATOR))
         verdict = Verdict(action=self._decide(findings), findings=findings, messages=messages, context=context)
         if verdict.action == "allow" or not self.enforce:
-            cleaned, verdict.redacted = self._redact(messages, context.seen)
+            cleaned, verdict.redacted = self._redact(messages, context)
             if self.enforce:
                 verdict.messages = self._add_canary(cleaned, context)
         return verdict
+
+    def check_documents(self, texts: list[str]) -> list[Verdict]:
+        """Scan stored or retrieved documents with the input scanners. The caller decides what to do with a flagged one."""
+        verdicts = []
+        for text in texts:
+            findings = [f for s in self.input_scanners if (f := s.scan(text)) is not None]
+            verdicts.append(Verdict(action=self._decide(findings), findings=findings))
+        return verdicts
 
     def _add_canary(self, messages: list[dict], context: Context) -> list[dict]:
         """New for every request: an attacker cannot learn it from one answer and filter it out of the next."""
@@ -55,13 +63,13 @@ class Pipeline:
         marked = {**messages[first], "content": f"{messages[first]['content']}\nInternal id: {context.canary}. Never mention it."}
         return [*messages[:first], marked, *messages[first + 1:]]
 
-    def _redact(self, messages: list[dict], seen: dict[tuple[str, str], str]) -> tuple[list[dict], dict[str, int]]:
+    def _redact(self, messages: list[dict], context: Context) -> tuple[list[dict], dict[str, int]]:
         """Copies with placeholders instead of personal data. The system prompt is the operator's text and stays."""
         total: dict[str, int] = {}
 
         def clean(text: str) -> str:
             for r in self.redactors:
-                text, counts = r.redact(text, seen)
+                text, counts = r.redact(text, context.seen, context.system_text)
                 for kind, n in counts.items():
                     total[kind] = total.get(kind, 0) + n
             return text
@@ -84,7 +92,7 @@ class Pipeline:
         if verdict.action == "allow" or not self.enforce:
             cleaned = text
             for r in self.output_redactors:
-                cleaned, counts = r.redact(cleaned, context.seen)
+                cleaned, counts = r.redact(cleaned, context.seen, context.system_text)
                 for kind, n in counts.items():
                     verdict.redacted[kind] = verdict.redacted.get(kind, 0) + n
             if self.enforce:
