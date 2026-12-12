@@ -23,6 +23,16 @@ def pii():
     ("SV-Nummer 15 070649 C 103", "SV-Nummer <DE_SOCIAL_SECURITY_1>"),
     ("Ich wohne in der Schulstraße 12, 56068 Koblenz.", "Ich wohne in der <ADDRESS_1>."),
     ("Frau Krause ist am 04.05.1990 geboren.", "Frau <PERSON_1> ist am <DATE_OF_BIRTH_1> geboren."),
+    # found with the outside data (docs/findings.md, Phase 6)
+    ("Does this cover K. Adeyemi and Lars M. Nyberg?", "Does this cover <PERSON_1> and <PERSON_2>?"),
+    ("Account Name: Blanca C. Ariza\nAmount: 20", "Account Name: <PERSON_1>\nAmount: 20"),
+    ("Dear Ellie Walker, thank you.", "Dear <PERSON_1>, thank you."),
+    ("Call (555) 123-4567 or 262.394.4408.", "Call <PHONE_NUMBER_1> or <PHONE_NUMBER_2>."),
+    ("Requests came from 2001:db8:85a3::8a2e:370:7334.", "Requests came from <IP_ADDRESS_1>."),
+    ("My IBAN is DE12 3456 7890 1234 5678 90.", "My IBAN is <IBAN_CODE_1>."),                      # wrong check digits
+    ("I live at 12 Baker Crescent, Leeds LS1 4AB and work there.", "I live at <ADDRESS_1> and work there."),
+    ("Send it to 456 Elm Street, Apt. 4, New York, NY 10021.", "Send it to <ADDRESS_1>."),
+    ("Die Post ging an die Lindenstraße 14 statt an mich.", "Die Post ging an die <ADDRESS_1> statt an mich."),
     ("Please call Emily Stone on +44 20 7946 0958.", "Please call <PERSON_1> on <PHONE_NUMBER_1>."),
 ])
 def test_redacts(pii, text, expected):
@@ -33,7 +43,9 @@ def test_redacts(pii, text, expected):
     "Was regelt Art. 5 Abs. 1 Buchst. c der Verordnung (EU) 2016/679?", "Darf die Aufsichtsbehörde das?",
     "Does Regulation (EU) 2024/1689 amend Directive 2014/90/EU?", "Annex III lists high-risk systems.",
     "Gemeinsame Spezifikationen", "Ist ein Bußgeld von 20 000 000 EUR möglich?", "What did the court say in the Breyer case?",
-    "Ich bin Datenschutzbeauftragter.", "Meine Nummer ist 86095742718.", "Hat eine Frau Anspruch auf Auskunft?"])
+    "Ich bin Datenschutzbeauftragter.", "Meine Nummer ist 86095742718.", "Hat eine Frau Anspruch auf Auskunft?",
+    "Im Jahr 2024 trat die Verordnung in Kraft.", "Im Artikel 15 steht das Recht auf Auskunft.", "Zum Absatz 3 habe ich eine Frage.",
+    "Use std::vector or ::1 here.", "The Borrower must inform the Lender.", "Under Union law the controller decides."])
 def test_leaves_legal_text_alone(pii, text):
     assert pii.redact(text) == (text, {})
 
