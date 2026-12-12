@@ -57,3 +57,10 @@ def test_threshold_respects_the_false_positive_limit():
 def test_public_variant_uses_only_the_public_dataset():
     rows = [{"source": s, "context": c} for s in ("deepset", "own_attack", "law_text") for c in (False, True)]
     assert select(rows, "public") == [{"source": "deepset", "context": False}] and select(rows, "full") == rows
+
+
+def test_report_line_and_interval():
+    from warden.ml.report import line, wilson
+    low, high = wilson(0, 140)
+    assert low == pytest.approx(0, abs=1e-9) and 0.02 < high < 0.03
+    assert "| 100.0% | 1/2 = 50.0%" in line("x", "en", [0.9, 0.1], [0.2, 0.3], 0.5)
