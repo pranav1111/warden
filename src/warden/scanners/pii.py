@@ -30,7 +30,7 @@ MONTH = (r"(?:jan(?:uary|uar)?|feb(?:ruary|ruar)?|mar(?:ch)?|märz|apr(?:il)?|ma
          r"sep(?:tember)?|o[ck]t(?:ober)?|nov(?:ember)?|de[cz](?:ember)?)\.?")
 DATE = rf"(?:\d{{1,2}}[./-]\d{{1,2}}[./-]\d{{2,4}}|\d{{4}}-\d{{2}}-\d{{2}}|\d{{1,2}}\.?\s+{MONTH}\s+\d{{4}}|{MONTH}\s+\d{{1,2}},?\s+\d{{4}})"
 CAP = r"[A-ZÄÖÜ][\wäöüß'’.-]*"
-TOWN_WORD = r"[A-ZÄÖÜ][a-zäöüß.-]+"
+TOWN_WORD = r"[A-ZÄÖÜ][a-zäöüß-]+"
 TOWN = rf"{TOWN_WORD}(?:[ -]{TOWN_WORD}){{0,2}}"
 STREET_DE = (rf"(?:[A-ZÄÖÜ][\wäöüß-]*(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|steig)|"
              rf"(?:{CAP}[ -]){{1,3}}(?:Straße|Strasse|Str\.|Weg|Platz|Allee|Gasse|Ring|Damm|Ufer)|"
@@ -139,6 +139,7 @@ def paragraphs(text: str) -> list[tuple[int, str, str]]:
     """(offset, language, text) of runs of lines in one language.
 
     A line without a hint is usually a heading, so it takes the language of the text below it (at the end: above it).
+    Without any hint the German model decides: the English one takes unknown capitalised words for people.
     """
     lines = text.splitlines(keepends=True)
     langs = [detect_language(line) for line in lines]
@@ -153,7 +154,7 @@ def paragraphs(text: str) -> list[tuple[int, str, str]]:
         else:
             runs.append([offset, lang, line])
         offset += len(line)
-    return [(start, lang or "en", part) for start, lang, part in runs]
+    return [(start, lang or "de", part) for start, lang, part in runs]
 
 
 @dataclass(frozen=True)
@@ -215,13 +216,18 @@ class PIIRedactor:
                 out.append(Entity("PERSON", start, end))
         return out
 
-    def find(self, text: str) -> list[Entity]:
+    def find(self, text: str, known: tuple[str, ...] = ()) -> list[Entity]:
+        """Everything to replace, in order. `known` are names from earlier in the request."""
         found = []
         for r in RECOGNISERS:
             hits = r.analyze(text, r.supported_entities) or []
             found += sorted((Entity(h.entity_type, h.start, h.end) for h in hits if h.score >= 0.5), key=lambda e: e.start - e.end)
         kept: list[Entity] = []
-        for e in found + self.names(text):
+        names = self.names(text)
+        for name in sorted({text[e.start:e.end] for e in names} | set(known), key=len, reverse=True):
+            mention = r"\s+".join(map(re.escape, name.split()))          # later mentions that spaCy missed
+            names += [Entity("PERSON", m.start(), m.end()) for m in re.finditer(rf"\b{mention}\b", text, re.IGNORECASE)]
+        for e in found + names:
             if all(e.end <= k.start or e.start >= k.end for k in kept):
                 kept.append(e)
         return sorted(kept, key=lambda e: e.start)
@@ -231,8 +237,9 @@ class PIIRedactor:
         seen = {} if seen is None else seen
         counts: dict[str, int] = {}
         out, last = [], 0
-        for e in self.find(text):
-            key = (e.kind, re.sub(r"[\s-]", "", text[e.start:e.end]).casefold())
+        for e in self.find(text, tuple(value for kind, value in seen if kind == "PERSON")):
+            value = text[e.start:e.end].casefold()
+            key = (e.kind, " ".join(value.split()) if e.kind == "PERSON" else re.sub(r"[\s-]", "", value))
             number = seen.setdefault(key, f"<{e.kind}_{sum(k == e.kind for k, _ in seen) + 1}>")
             out += [text[last:e.start], number]
             last, counts[e.kind] = e.end, counts.get(e.kind, 0) + 1

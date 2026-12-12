@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     upstream_timeout: float = 300                          # seconds; Phase 9 tightens this together with max_tokens
     enforce: bool = True                                   # False = shadow mode: log would-be blocks, let everything through
     input_scanners: str = ""                               # comma-separated names from warden.scanners.INPUT
+    redactors: str = ""                                    # comma-separated names from warden.scanners.REDACT (pii)
     output_scanners: str = ""                              # comma-separated names from warden.scanners.OUTPUT
 
 

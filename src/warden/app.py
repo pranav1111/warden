@@ -3,8 +3,8 @@
     uv run uvicorn warden.app:app --port 8080
 
 Clients point their OpenAI base URL at http://localhost:8080/v1 (Paragraf: PARAGRAF_LLM_BASE_URL). Every request
-gets an id (X-Warden-Request-Id), passes the input scanners, goes to the upstream model, and the answer passes the
-output scanners. Blocked requests get an OpenAI-shaped HTTP 400 error, so client libraries raise a normal error.
+gets an id (X-Warden-Request-Id), passes the input scanners, loses personal data to the redactors, goes to the upstream
+model, and the answer passes the output scanners. Blocked requests get an OpenAI-shaped HTTP 400 error, so client libraries raise a normal error.
 The log line holds metadata only, never message text (the messages may contain personal data).
 """
 import json
@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 from warden.config import settings
 from warden.core import Verdict
 from warden.pipeline import Pipeline
-from warden.scanners import INPUT, OUTPUT, build
+from warden.scanners import INPUT, OUTPUT, REDACT, build
 
 log = logging.getLogger("warden")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -32,9 +32,11 @@ async def lifespan(app: FastAPI):
         app.state.upstream = httpx.AsyncClient(base_url=settings.upstream_url, timeout=settings.upstream_timeout)
     if not hasattr(app.state, "pipeline"):
         app.state.pipeline = Pipeline(input_scanners=build(settings.input_scanners, INPUT),
-                                      output_scanners=build(settings.output_scanners, OUTPUT), enforce=settings.enforce)
+                                      output_scanners=build(settings.output_scanners, OUTPUT), enforce=settings.enforce,
+                                      redactors=build(settings.redactors, REDACT))
     log.info(json.dumps({"event": "startup", "enforce": app.state.pipeline.enforce,
                          "input_scanners": [s.name for s in app.state.pipeline.input_scanners],
+                         "redactors": [r.name for r in app.state.pipeline.redactors],
                          "output_scanners": [s.name for s in app.state.pipeline.output_scanners]}))
     yield
     await app.state.upstream.aclose()
@@ -55,6 +57,7 @@ def record(rid: str, t0: float, outcome: str, status: int, inbound: Verdict | No
     findings = (inbound.findings if inbound else []) + (outbound.findings if outbound else [])
     log.info(json.dumps({"event": "chat", "request_id": rid, "outcome": outcome, "status": status,
                          "enforce": enforce, "findings": [[f.scanner, round(f.score, 3)] for f in findings],
+                         "redacted": inbound.redacted if inbound else {},
                          "ms": round((time.perf_counter() - t0) * 1000)}))
 
 

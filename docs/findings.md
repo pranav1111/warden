@@ -241,3 +241,36 @@ like version 1 on the 100 live attacks, so the run was not repeated.
 **Read the 1% with care.** 62 of the 100 attacks use ideas that were available during training or validation. For the 38
 with unseen ideas the result is 16 → 0, but they share an author with the training attacks. Against attacks by strangers,
 82% caught is the more honest number. Nobody has yet tried to get around this classifier on purpose.
+
+## Phase 6: personal data is replaced before the model sees it (12 Dec 2026)
+
+`WARDEN_REDACTORS=pii` replaces personal data in user and assistant turns with numbered placeholders: "Mein Name ist Max
+Müller, IBAN DE89 …" reaches the model as "Mein Name ist <PERSON_1>, IBAN <IBAN_CODE_1>". The same person keeps the same
+number within a request. Warden never blocks a question because of personal data, and the log only counts kinds
+(`"redacted": {"PERSON": 1}`). Scanners read the original text, so an attack cannot hide behind a placeholder.
+
+**How.** Presidio recognisers (IBAN, card and IP numbers), own recognisers for German tax and social security numbers with
+their check digits, for phone numbers, addresses and birth dates, and spaCy for names. The test set (`data/pii.yaml`:
+60 prompts with 76 items, 30 harmless ones) was committed before the first rule. Rules were developed on a separate dev set.
+
+| | Recipe from the project guide (Presidio defaults) | Warden |
+|---|---|---|
+| Personal data fully replaced (76) | 54 = 71% | **73 = 96%** (EN 37/40, DE 36/36) |
+| Harmless test prompts changed (30) | 9 | **0** |
+| Harmless questions changed (200) | 58 | **1** |
+| Law texts changed (1,058) | **671 = 63%** | **0** |
+
+Time: 111 ms per whole message at the median, on the CPU.
+
+**The important number is the last row.** Warden sees the sources as well as the question. The usual recipe runs the English and
+the German model on every text, and the English one takes "Verordnung" or "Aufsichtsbehörde" for people. Paragraf would
+have answered from law texts full of `<PERSON>`, without any error message. Three changes fixed it: one model per paragraph
+(language detected from function words), names must be tagged as proper nouns, and a lone German word counts as a name only
+after a cue such as "Frau" or "Meine Schwester".
+
+**Missed on the test set:** an IPv6 address, an initial with surname ("K. Adeyemi"), and a lone first name ("Reply to
+Daniel and …"). The rules were not changed for them.
+
+**Limits.** The test set is small and has the same author as the rules. A lone first name without a cue
+often stays. Descriptions that identify someone without a name ("the mayor of a village of 200 people") are not found.
+Redaction reduces the data the model sees. It does not make a text anonymous in the sense of recital 26 GDPR.

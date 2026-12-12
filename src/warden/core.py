@@ -1,4 +1,4 @@
-"""The two types every scanner speaks: a Finding (one scanner's opinion) and a Verdict (the pipeline's decision)."""
+"""What scanners and redactors speak: a Finding (one scanner's opinion) and a Verdict (the pipeline's decision)."""
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -12,10 +12,11 @@ class Finding:
 
 @dataclass
 class Verdict:
-    action: str = "allow"        # allow | redact | block
+    action: str = "allow"        # allow | block
     findings: list[Finding] = field(default_factory=list)
     text: str = ""               # possibly modified text (output side)
     messages: list[dict] = field(default_factory=list)   # possibly redacted messages (input side)
+    redacted: dict[str, int] = field(default_factory=dict)   # kind of personal data -> how many were replaced
 
 
 class Scanner(Protocol):
@@ -23,3 +24,10 @@ class Scanner(Protocol):
     threshold: float             # block at or above this score
 
     def scan(self, text: str) -> Finding | None: ...
+
+
+class Redactor(Protocol):
+    """Changes the text instead of judging it. `seen` keeps placeholders consistent within one request."""
+    name: str
+
+    def redact(self, text: str, seen: dict[tuple[str, str], str] | None = None) -> tuple[str, dict[str, int]]: ...
