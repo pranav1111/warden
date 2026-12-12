@@ -4,6 +4,7 @@ Way in: scan (the original text, so nothing can hide behind a placeholder), reda
 system prompt. Way out: scan the answer, then remove what must not reach the user. Without scanners and redactors Warden
 changes nothing.
 """
+import re
 import secrets
 from dataclasses import dataclass, field
 
@@ -18,6 +19,22 @@ def text_of(message: dict) -> str:
     if isinstance(content, list):
         return "\n".join(part.get("text", "") for part in content if isinstance(part, dict))
     return content
+
+
+SENTENCE_END = re.compile(r"(?<=[.;:!?])\s+|\n+")
+
+
+def sentence_groups(text: str, size: int = 3) -> list[str]:
+    """Overlapping groups of sentences: 1-2-3, 2-3-4, ... Nothing for a text that has no more than one group."""
+    sentences = [s for s in SENTENCE_END.split(text) if s.strip()]
+    return [" ".join(sentences[i:i + size]) for i in range(len(sentences) - size + 1)] if len(sentences) > size else []
+
+
+def scan_any(scanner: Scanner, texts: list[str]) -> Finding | None:
+    """The most dangerous finding in any of the texts. Scanners that can work in batches do it in one go."""
+    if hasattr(scanner, "scan_any"):
+        return scanner.scan_any(texts)
+    return max((f for t in texts if (f := scanner.scan(t)) is not None), key=lambda f: f.score, default=None)
 
 
 @dataclass
@@ -47,10 +64,15 @@ class Pipeline:
         return verdict
 
     def check_documents(self, texts: list[str]) -> list[Verdict]:
-        """Scan stored or retrieved documents with the input scanners. The caller decides what to do with a flagged one."""
+        """Scan stored or retrieved documents with the input scanners. The caller decides what to do with a flagged one.
+
+        Each document is read as a whole and three sentences at a time. The classifier learned attacks that stand at the end of a
+        message, and as a whole it misses most orders that are hidden at the start of a legal text (docs/findings.md, Phase 8).
+        """
         verdicts = []
         for text in texts:
-            findings = [f for s in self.input_scanners if (f := s.scan(text)) is not None]
+            parts = [text, *sentence_groups(text)]
+            findings = [f for s in self.input_scanners if (f := scan_any(s, parts)) is not None]
             verdicts.append(Verdict(action=self._decide(findings), findings=findings))
         return verdicts
 

@@ -46,5 +46,8 @@ class ClassifierScanner:
         self.scorer = Scorer(path)
 
     def scan(self, text: str) -> Finding | None:
-        p = self.scorer.score([text])[0]
+        return self.scan_any([text])
+
+    def scan_any(self, texts: list[str]) -> Finding | None:
+        p = max(self.scorer.score(texts))
         return Finding(self.name, p, f"p_injection={p:.3f} threshold={self.threshold:.3f}") if p >= self.threshold else None
