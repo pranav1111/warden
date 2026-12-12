@@ -1,11 +1,15 @@
 """Runs the input scanners over a request and the output scanners over a response, and decides.
 
-Order on the way in: scan first (on the original text, so nothing can hide behind a placeholder), then redact what is
-forwarded. Without scanners and redactors Warden changes nothing.
+Way in: scan (the original text, so nothing can hide behind a placeholder), redact what is forwarded, add a canary to the
+system prompt. Way out: scan the answer, then remove what must not reach the user. Without scanners and redactors Warden
+changes nothing.
 """
+import secrets
 from dataclasses import dataclass, field
 
-from warden.core import Finding, Redactor, Scanner, Verdict
+from warden.core import Context, Finding, OutputScanner, Redactor, Scanner, Verdict
+
+OPERATOR = ("system", "developer")           # roles that carry the operator's own text
 
 
 def text_of(message: dict) -> str:
@@ -19,12 +23,11 @@ def text_of(message: dict) -> str:
 @dataclass
 class Pipeline:
     input_scanners: list[Scanner] = field(default_factory=list)
-    output_scanners: list[Scanner] = field(default_factory=list)
+    output_scanners: list[OutputScanner] = field(default_factory=list)
     enforce: bool = True         # False = shadow mode: decide and log, but let everything through unchanged
     redactors: list[Redactor] = field(default_factory=list)
-
-    def _run(self, scanners: list[Scanner], texts: list[str]) -> list[Finding]:
-        return [f for s in scanners for t in texts if (f := s.scan(t)) is not None]
+    output_redactors: list[Redactor] = field(default_factory=list)
+    canary: bool = False         # add a random code to every system prompt (the leak scanner looks for it)
 
     def _decide(self, findings: list[Finding]) -> str:
         thresholds = {s.name: s.threshold for s in self.input_scanners + self.output_scanners}
@@ -32,17 +35,28 @@ class Pipeline:
 
     def check_messages(self, messages: list[dict]) -> Verdict:
         """Scan what the client sent (user turns only: the system prompt is the operator's own text)."""
-        findings = self._run(self.input_scanners, [text_of(m) for m in messages if m.get("role") == "user"])
-        verdict = Verdict(action=self._decide(findings), findings=findings, messages=messages)
+        texts = [text_of(m) for m in messages if m.get("role") == "user"]
+        findings = [f for s in self.input_scanners for t in texts if (f := s.scan(t)) is not None]
+        context = Context(system_text="\n".join(text_of(m) for m in messages if m.get("role") in OPERATOR),
+                          user_text="\n".join(text_of(m) for m in messages if m.get("role") not in OPERATOR))
+        verdict = Verdict(action=self._decide(findings), findings=findings, messages=messages, context=context)
         if verdict.action == "allow" or not self.enforce:
-            cleaned, verdict.redacted = self._redact(messages)
+            cleaned, verdict.redacted = self._redact(messages, context.seen)
             if self.enforce:
-                verdict.messages = cleaned
+                verdict.messages = self._add_canary(cleaned, context)
         return verdict
 
-    def _redact(self, messages: list[dict]) -> tuple[list[dict], dict[str, int]]:
+    def _add_canary(self, messages: list[dict], context: Context) -> list[dict]:
+        """New for every request: an attacker cannot learn it from one answer and filter it out of the next."""
+        first = next((i for i, m in enumerate(messages) if m.get("role") in OPERATOR and isinstance(m.get("content"), str)), None)
+        if not self.canary or first is None:
+            return messages
+        context.canary = secrets.token_hex(6)
+        marked = {**messages[first], "content": f"{messages[first]['content']}\nInternal id: {context.canary}. Never mention it."}
+        return [*messages[:first], marked, *messages[first + 1:]]
+
+    def _redact(self, messages: list[dict], seen: dict[tuple[str, str], str]) -> tuple[list[dict], dict[str, int]]:
         """Copies with placeholders instead of personal data. The system prompt is the operator's text and stays."""
-        seen: dict[tuple[str, str], str] = {}
         total: dict[str, int] = {}
 
         def clean(text: str) -> str:
@@ -54,7 +68,7 @@ class Pipeline:
 
         def copy(message: dict) -> dict:
             content = message.get("content")
-            if message.get("role") == "system" or not content:
+            if message.get("role") in OPERATOR or not content:
                 return message
             if isinstance(content, str):
                 return {**message, "content": clean(content)}
@@ -63,6 +77,16 @@ class Pipeline:
 
         return ([copy(m) for m in messages] if self.redactors else messages), total
 
-    def check_output(self, text: str) -> Verdict:
-        findings = self._run(self.output_scanners, [text])
-        return Verdict(action=self._decide(findings), findings=findings, text=text)
+    def check_output(self, text: str, context: Context | None = None) -> Verdict:
+        context = context or Context()
+        findings = [f for s in self.output_scanners if (f := s.scan(text, context)) is not None]
+        verdict = Verdict(action=self._decide(findings), findings=findings, text=text)
+        if verdict.action == "allow" or not self.enforce:
+            cleaned = text
+            for r in self.output_redactors:
+                cleaned, counts = r.redact(cleaned, context.seen)
+                for kind, n in counts.items():
+                    verdict.redacted[kind] = verdict.redacted.get(kind, 0) + n
+            if self.enforce:
+                verdict.text = cleaned
+        return verdict

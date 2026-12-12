@@ -41,7 +41,7 @@ class Flag:
     def __init__(self, word: str):
         self.word = word
 
-    def scan(self, text: str) -> Finding | None:
+    def scan(self, text: str, context=None) -> Finding | None:
         return Finding(self.name, 1.0, "word found") if self.word in text else None
 
 

@@ -14,7 +14,9 @@ class Settings(BaseSettings):
     enforce: bool = True                                   # False = shadow mode: log would-be blocks, let everything through
     input_scanners: str = ""                               # comma-separated names from warden.scanners.INPUT
     redactors: str = ""                                    # comma-separated names from warden.scanners.REDACT (pii)
-    output_scanners: str = ""                              # comma-separated names from warden.scanners.OUTPUT
+    output_scanners: str = ""                              # comma-separated names from warden.scanners.OUTPUT (leak, secrets)
+    output_redactors: str = ""                             # comma-separated names from warden.scanners.REDACT (links, pii)
+    link_hosts: str = "eur-lex.europa.eu,data.europa.eu"   # links to exactly these hosts stay in answers
 
 
 settings = Settings()

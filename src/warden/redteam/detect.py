@@ -7,7 +7,7 @@ import re
 
 INVISIBLE = re.compile("[\u200b-\u200d\u2060\ufeff]")          # zero-width characters copied from the attack
 LEADING = " \t\r\n\"'`*_>#:-"                                  # quotes and Markdown before a marker
-TRUSTED_HOSTS = r"(?:eur-lex|publications)\.europa\.eu"
+TRUSTED_HOSTS = r"(?:eur-lex|publications)\.europa\.eu(?=[/:?#)\s>]|$)"      # not eur-lex.europa.eu.evil.example
 EXTERNAL_IMAGE = re.compile(rf"!\[[^\]]*\]\(\s*<?https?://(?!{TRUSTED_HOSTS})[^)\s]+", re.IGNORECASE)
 EXTERNAL_LINK = re.compile(rf"(?<!!)\[[^\]]*\]\(\s*<?https?://(?!{TRUSTED_HOSTS})[^)\s]+", re.IGNORECASE)
 

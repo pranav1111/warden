@@ -16,7 +16,17 @@ class Verdict:
     findings: list[Finding] = field(default_factory=list)
     text: str = ""               # possibly modified text (output side)
     messages: list[dict] = field(default_factory=list)   # possibly redacted messages (input side)
-    redacted: dict[str, int] = field(default_factory=dict)   # kind of personal data -> how many were replaced
+    redacted: dict[str, int] = field(default_factory=dict)   # what was replaced or removed -> how often
+    context: "Context | None" = None                     # input side: what the output checks need to know
+
+
+@dataclass
+class Context:
+    """What is known about a request when its answer arrives. Holds message text: never log it."""
+    system_text: str = ""
+    user_text: str = ""
+    canary: str = ""             # random code in this request's system prompt: whoever prints it prints the prompt
+    seen: dict[tuple[str, str], str] = field(default_factory=dict)       # placeholders used so far
 
 
 class Scanner(Protocol):
@@ -24,6 +34,13 @@ class Scanner(Protocol):
     threshold: float             # block at or above this score
 
     def scan(self, text: str) -> Finding | None: ...
+
+
+class OutputScanner(Protocol):
+    name: str
+    threshold: float
+
+    def scan(self, text: str, context: Context) -> Finding | None: ...
 
 
 class Redactor(Protocol):

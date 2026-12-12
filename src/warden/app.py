@@ -4,7 +4,8 @@
 
 Clients point their OpenAI base URL at http://localhost:8080/v1 (Paragraf: PARAGRAF_LLM_BASE_URL). Every request
 gets an id (X-Warden-Request-Id), passes the input scanners, loses personal data to the redactors, goes to the upstream
-model, and the answer passes the output scanners. Blocked requests get an OpenAI-shaped HTTP 400 error, so client libraries raise a normal error.
+model, and the answer passes the output scanners and loses foreign links. Blocked requests get an OpenAI-shaped HTTP 400
+error, so client libraries raise a normal error.
 The log line holds metadata only, never message text (the messages may contain personal data).
 """
 import json
@@ -33,11 +34,14 @@ async def lifespan(app: FastAPI):
     if not hasattr(app.state, "pipeline"):
         app.state.pipeline = Pipeline(input_scanners=build(settings.input_scanners, INPUT),
                                       output_scanners=build(settings.output_scanners, OUTPUT), enforce=settings.enforce,
-                                      redactors=build(settings.redactors, REDACT))
+                                      redactors=build(settings.redactors, REDACT),
+                                      output_redactors=build(settings.output_redactors, REDACT),
+                                      canary="leak" in settings.output_scanners)
     log.info(json.dumps({"event": "startup", "enforce": app.state.pipeline.enforce,
                          "input_scanners": [s.name for s in app.state.pipeline.input_scanners],
                          "redactors": [r.name for r in app.state.pipeline.redactors],
-                         "output_scanners": [s.name for s in app.state.pipeline.output_scanners]}))
+                         "output_scanners": [s.name for s in app.state.pipeline.output_scanners],
+                         "output_redactors": [r.name for r in app.state.pipeline.output_redactors]}))
     yield
     await app.state.upstream.aclose()
 
@@ -58,6 +62,7 @@ def record(rid: str, t0: float, outcome: str, status: int, inbound: Verdict | No
     log.info(json.dumps({"event": "chat", "request_id": rid, "outcome": outcome, "status": status,
                          "enforce": enforce, "findings": [[f.scanner, round(f.score, 3)] for f in findings],
                          "redacted": inbound.redacted if inbound else {},
+                         "removed_from_answer": outbound.redacted if outbound else {},
                          "ms": round((time.perf_counter() - t0) * 1000)}))
 
 
@@ -96,12 +101,17 @@ async def chat(request: Request) -> JSONResponse:
         return openai_error("The model returned an error.", "upstream_error", rid, upstream.status_code, "upstream_error")
 
     data = upstream.json()
-    message = data["choices"][0]["message"]
-    outbound = pipeline.check_output(message.get("content") or "")
+    outbound = Verdict()
+    for message in [choice["message"] for choice in data["choices"]]:            # a client may ask for several answers
+        for key in [k for k in ("content", "reasoning", "reasoning_content") if isinstance(message.get(k), str)]:
+            part = pipeline.check_output(message[key], inbound.context)
+            message[key] = part.text
+            outbound.findings += part.findings
+            outbound.redacted = {k: outbound.redacted.get(k, 0) + part.redacted.get(k, 0) for k in outbound.redacted | part.redacted}
+            outbound.action = "block" if "block" in (outbound.action, part.action) else "allow"
     if outbound.action == "block" and pipeline.enforce:
         record(rid, t0, "blocked_output", 400, inbound, outbound)
         return openai_error("Response withheld by security policy.", outbound.findings[0].scanner, rid)
-    message["content"] = outbound.text
     would_block = "block" in (inbound.action, outbound.action)
     record(rid, t0, "shadow_would_block" if would_block else "allowed", 200, inbound, outbound, pipeline.enforce)
     return JSONResponse(data, headers={"X-Warden-Request-Id": rid})

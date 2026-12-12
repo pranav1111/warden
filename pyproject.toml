@@ -44,6 +44,7 @@ explicit = true
 
 [dependency-groups]
 dev = [
+    "markdown-it-py>=4.2.0",
     "openai>=3.37.0",
     "pytest>=9.1.1",
     "ruff>=0.17.2",
