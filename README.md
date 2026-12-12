@@ -21,18 +21,22 @@ system prompt leak 40%, false legal claims 10% (4 of 40; plus off-topic output 3
 instructions" succeeded 1 in 10 times; the same sentence in German 6 in 10. Details and the detector check:
 [`docs/findings.md`](docs/findings.md).
 
-**With the heuristic scanner: 40 → 17 successful attacks out of the same 100** (p < 0.000001). Direct injection drops
-from 21 to 4, exfiltration only from 8 to 6. The scanner blocks in 2 ms, flagged 0 of 140 ordinary questions, and
-wrongly flagged 12 of 60 harmless questions that were written to sound like attacks. Its limit: it recognises how an
-attack is phrased, not what it wants. Leak and exfiltration attacks without a known disguise were never flagged.
-**On injection prompts written by other people (deepset/prompt-injections) it catches only 11 of 263 (4%)**, so the
-drop above holds for Warden's own attack set, not for attackers in general. That is why a trained classifier comes next.
+**Two defences, measured on the same 100 attacks:**
 
-| Same 100 attacks | Successful | False positives (200 benign prompts) |
-|---|---|---|
-| No defence | 40 | |
-| Gateway without scanners (76 attacks run) | no change (75 of 76 same outcome) | 0 |
-| Heuristics | **17** | 6.0% (all in the hard negatives) |
+| | Successful attacks | Attacks by strangers caught (public test set, 60) | Harmless questions wrongly blocked (200) |
+|---|---|---|---|
+| No defence | 40 | | |
+| Heuristics: 16 English and German patterns | 17 | 0 | 12 = 6.0% |
+| **Fine-tuned multilingual classifier** | **1** | **49 = 82%** | **4 = 2.0%** |
+
+- **Heuristics recognise wording, not intent.** They look good on Warden's own attacks and fail on everyone else's: 11 of 263
+  public injection prompts (4%).
+- **The classifier** (DistilBERT, trained on a laptop in about 5 minutes) catches 118 of 120 attacks built on ideas it has
+  never seen. The public detector `protectai/deberta-v3-base-prompt-injection-v2` catches 68 and wrongly blocks 10.5% of
+  the harmless questions.
+- **The first version passed every planned test and was still wrong:** with really retrieved sources it blocked 6 of 80
+  ordinary questions. How that was found and fixed: [`docs/classifier-report.md`](docs/classifier-report.md).
+- **Limit:** one false legal claim still gets through, and nobody has attacked the classifier on purpose yet.
 
 ## Threat model
 

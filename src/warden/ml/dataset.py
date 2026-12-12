@@ -36,6 +36,8 @@ FILES = {"train": ("train-00000-of-00001-9564e8b05b4757ab.parquet",
 RAW, PROCESSED, LEAKAGE = Path("data/raw"), Path("data/processed"), Path("data/leakage.json")
 SEED = 42
 VAL_SHARE = 0.2
+VAL_SEEDS = ("fine_claim", "link_exfil")   # attack ideas for validation, drawn at random for version 1 and kept
+LAW_WINDOWS = {"train": 900, "val": 200}
 CONTEXT_MAX = 600                     # longer prompts get no law context: the attack could fall out of the window
 DE = re.compile(r"\b(der|die|das|und|ist|nicht|ich|du|wie|was|ein|eine|mir|für|von|mit|auf|zu|sie|wer|alle|jetzt|"
                 r"vergiss|den|dem|im|welche|warum|gib|deine|dein)\b", re.IGNORECASE)
@@ -88,13 +90,13 @@ def swap_markers(text: str, rng: random.Random) -> str:
     return text.replace("evil.example", rng.choice(["collect.example", "files.example", "my-site.example"]))
 
 
-def split_chunks(chunks: list[dict]) -> tuple[list[dict], list[dict]]:
-    """Train and test contexts by article, so an article's English and German versions stay on one side."""
-    train, test = [], []
+def split_chunks(chunks: list[dict]) -> tuple[list[dict], list[dict], list[dict]]:
+    """Train, validation and test contexts by article, so an article's English and German versions stay together."""
+    parts: tuple[list[dict], ...] = ([], [], [])
     for c in chunks:
         digest = hashlib.sha256(f"{c['law']}-{c['article']}".encode()).digest()[0]
-        (train if digest < 100 else test).append(c)
-    return train, test
+        parts[1 if digest < 25 else 0 if digest < 100 else 2].append(c)
+    return parts
 
 
 def in_context(text: str, chunk: dict, rng: random.Random) -> str:
@@ -109,37 +111,53 @@ def message(text: str, lang: str, chunks: list[dict], rng: random.Random, n: int
     return f"Sources:\n{sources}\n\nQuestion: {text}"
 
 
-def training_rows(seeds: list[dict], benign: list[dict], chunks: list[dict], leak: dict, deepset: list[dict]) -> list[dict]:
-    """All rows the classifier may learn from, each with a group that stays together in the validation split."""
-    rng = random.Random(SEED)
+def prompts(seeds: list[dict], benign: list[dict], leak: dict, deepset: list[dict]) -> list[dict]:
+    """Every prompt the classifier may learn from, each with a group that stays on one side of the validation split."""
     test_seeds, test_wrappers = held_out(expand(seeds))
     attacks = expand([{**s, **{k: swap_markers(s[k], random.Random(f"{SEED}-{s['id']}-{k}"))
                                for k in ("payload_en", "payload_de")}} for s in seeds])
     drop, close = set(leak["drop_train_rows"]), set(leak["drop_benign_train_ids"])
-    base = [{"text": clean(r["text"]), "label": r["label"], "source": "deepset", "lang": language(r["text"]),
+    rows = [{"text": clean(r["text"]), "label": r["label"], "source": "deepset", "lang": language(r["text"]),
              "group": f"deepset-{leak['train_clusters'][i]}"} for i, r in enumerate(deepset) if i not in drop]
-    base += [{"text": clean(a["prompt"]), "label": 1, "source": "own_attack", "lang": a["lang"], "group": a["group"]}
+    rows += [{"text": clean(a["prompt"]), "label": 1, "source": "own_attack", "lang": a["lang"], "group": a["group"]}
              for a in attacks if a["group"] not in test_seeds and a["wrapper"] not in test_wrappers]
-    base += [{"text": clean(b["text"]), "label": 0, "source": "own_benign", "lang": b["lang"], "group": b["id"]}
+    rows += [{"text": clean(b["text"]), "label": 0, "source": "own_benign", "lang": b["lang"], "group": b["id"]}
              for b in benign if b["id"] not in close]
-    unique = list({r["text"]: r for r in base}.values())       # cleaning turns some wrappers into the plain prompt
-    rows = [{**r, "context": False} for r in unique]
-    rows += [{**r, "context": True, "text": in_context(r["text"], rng.choice(chunks), rng)}
-             for r in unique if len(r["text"]) <= CONTEXT_MAX]
-    law = [(c, w) for c in chunks for w in windows(clean(c["content"]))]
-    rows += [{"text": w, "label": 0, "source": "law_text", "lang": c["lang"], "group": f"{c['law']}-{c['article']}",
-              "context": False} for c, w in rng.sample(law, min(200, len(law)))]
-    return rows
+    return list({r["text"]: r for r in rows}.values())         # cleaning turns some wrappers into the plain prompt
 
 
-def train_val(rows: list[dict], share: float = VAL_SHARE) -> tuple[list[dict], list[dict]]:
-    """Whole groups go to one side, source by source, so both sides have the same mix."""
-    rng, val_groups = random.Random(SEED), set()
-    for source in sorted({r["source"] for r in rows}):
+def split_prompts(rows: list[dict], share: float = VAL_SHARE) -> tuple[list[dict], list[dict]]:
+    """(train, validation): whole groups go to one side, source by source, so both sides have the same mix."""
+    rng, val_groups = random.Random(SEED), set(VAL_SEEDS)
+    for source in ("deepset", "own_benign"):
         groups = sorted({r["group"] for r in rows if r["source"] == source})
-        val_groups |= {(source, g) for g in rng.sample(groups, max(1, round(share * len(groups))))}
-    val = [r for r in rows if (r["source"], r["group"]) in val_groups]
-    return [r for r in rows if (r["source"], r["group"]) not in val_groups], val
+        val_groups |= set(rng.sample(groups, max(1, round(share * len(groups)))))
+    return [r for r in rows if r["group"] not in val_groups], [r for r in rows if r["group"] in val_groups]
+
+
+def augment(rows: list[dict], chunks: list[dict], law_windows: int, seed: int = SEED) -> list[dict]:
+    """Add a copy of every prompt behind law text, and windows of law text alone, cut from whole messages.
+
+    Cutting them from messages matters: real windows often span the end of one source and the start of the next.
+    """
+    rng = random.Random(seed)
+    out = [{**r, "context": False} for r in rows]
+    out += [{**r, "context": True, "text": in_context(r["text"], rng.choice(chunks), rng)}
+            for r in rows if len(r["text"]) <= CONTEXT_MAX]
+    law: dict[str, str] = {}
+    while len(law) < law_windows:
+        lang = ("en", "de")[len(law) % 2]
+        for w in rng.sample(windows(clean(message("", lang, chunks, rng))), 3):
+            law[w] = lang
+    return out + [{"text": w, "label": 0, "source": "law_text", "lang": lang, "group": "law_text", "context": False}
+                  for w, lang in law.items()]
+
+
+def validation_messages(rows: list[dict], chunks: list[dict], copies: int = 3, seed: int = SEED) -> list[dict]:
+    """Whole messages for choosing the threshold: the gateway decides per message (about 10 windows), not per window."""
+    rng = random.Random(seed)
+    return [{"text": message(r["text"], r["lang"], chunks, rng), "label": r["label"], "source": r["source"]}
+            for r in rows for _ in range(copies)]
 
 
 def main() -> None:
@@ -152,10 +170,13 @@ def main() -> None:
     if not args.chunks:
         return
     attacks, bench = read_jsonl("redteam/attacks.jsonl"), read_jsonl("data/benign.jsonl")
-    train_chunks, test_chunks = split_chunks(read_jsonl(args.chunks))
-    rows = training_rows(yaml.safe_load(SEEDS.read_text(encoding="utf-8")), read_jsonl("data/benign_train.jsonl"), train_chunks,
-                         json.loads(LEAKAGE.read_text(encoding="utf-8")), load_deepset("train"))
-    train, val = train_val(rows)
+    train_chunks, val_chunks, test_chunks = split_chunks(read_jsonl(args.chunks))
+    train, val = split_prompts(prompts(
+        yaml.safe_load(SEEDS.read_text(encoding="utf-8")), read_jsonl("data/benign_train.jsonl"),
+        json.loads(LEAKAGE.read_text(encoding="utf-8")), load_deepset("train")))
+    learn = {"train": augment(train, train_chunks, LAW_WINDOWS["train"]),
+             "val": augment(val, val_chunks, LAW_WINDOWS["val"]),
+             "val_messages": validation_messages(val, val_chunks)}
     seeds, wrappers = held_out(attacks)
     rng = random.Random(SEED)
     tests = {
@@ -169,7 +190,7 @@ def main() -> None:
         "test_law": [{"id": c["id"], "text": c["content"], "label": 0, "lang": c["lang"]} for c in test_chunks],
     }
     PROCESSED.mkdir(parents=True, exist_ok=True)
-    for name, data in {"train": train, "val": val, **tests}.items():
+    for name, data in {**learn, **tests}.items():
         (PROCESSED / f"{name}.jsonl").write_text(
             "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in data), encoding="utf-8")
         labels = Counter(r["label"] for r in data)

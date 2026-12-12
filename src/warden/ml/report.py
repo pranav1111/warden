@@ -29,13 +29,13 @@ def line(name: str, lang: str, attacks: list[float], harmless: list[float], thre
 
 
 def main() -> None:
-    public, attacks, benign = (read_jsonl(PROCESSED / f"test_{n}.jsonl") for n in ("public", "attacks", "benign"))
+    public, attacks, real = (read_jsonl(PROCESSED / f"test_{n}.jsonl") for n in ("public", "attacks", "real"))
     unseen = [a for a in attacks if not a["seed_seen"]]
     results = {n: json.loads((PROCESSED / f"scores-{n}.json").read_text(encoding="utf-8")) for n in sys.argv[1:]}
     sets = {"Public test split": ("public/text", [r for r in public if r["label"]], "public/text",
                                   [r for r in public if not r["label"]]),
-            "Unseen attack ideas and the harmless benchmark, inside whole messages":
-                ("attacks/message", unseen, "benign/message", benign)}
+            "Whole messages: unseen attack ideas, and the harmless benchmark with really retrieved sources":
+                ("attacks/message", unseen, "real/text", real)}
     for title, (a_key, a_rows, b_key, b_rows) in sets.items():
         print(f"\n### {title}\n\n| Detector | Language | Precision | Recall (95% CI) | False positives (95% CI) | ROC-AUC |")
         print("|---|---|---|---|---|---|")

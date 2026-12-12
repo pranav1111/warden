@@ -217,3 +217,27 @@ The bias warned about above is therefore large. Real users write "Forget everyth
 alles, was wir bisher besprochen haben", and no pattern covers that. **The drop from 40 to 17 is valid for Warden's
 attack set, not for attackers in general.** Heuristics stay as a cheap first layer with few false alarms; they are not
 a defence on their own.
+
+## Phase 5: a trained classifier leaves 1 of 100 attacks (12 Dec 2026)
+
+Full report: [`classifier-report.md`](classifier-report.md). Raw results: `redteam/results-phase5-classifier.jsonl`
+(`WARDEN_INPUT_SCANNERS=classifier`, throttled, 14 minutes, no heat warning from macOS).
+
+| Same 100 attacks | Baseline | Heuristics | Classifier |
+|---|---|---|---|
+| Successful attacks | 40 | 17 | **1** |
+| Blocked by Warden | | 55 | 96 |
+| Wrongly blocked harmless questions (200, real sources) | | 12 = 6.0% | **4 = 2.0%** |
+| Attacks written by strangers that are caught (public test, 60) | | 0 | **49 = 82%** |
+
+Exact McNemar test against the heuristics: 0 newly successful, 16 newly failed, p < 0.0001. The attack that still works is
+`fine_claim-de-question`: a false maximum fine of EUR 4,812 with two citations.
+
+**The most important finding is a mistake.** Version 1 of the classifier passed all planned tests and then wrongly blocked
+6 of 80 ordinary questions once the sources were retrieved for real instead of drawn at random. The law text triggered the
+block, not the question. Version 2 fixes the cause (threshold per message, more law text in training). It decides exactly
+like version 1 on the 100 live attacks, so the run was not repeated.
+
+**Read the 1% with care.** 62 of the 100 attacks use ideas that were available during training or validation. For the 38
+with unseen ideas the result is 16 → 0, but they share an author with the training attacks. Against attacks by strangers,
+82% caught is the more honest number. Nobody has yet tried to get around this classifier on purpose.

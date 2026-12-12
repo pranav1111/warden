@@ -7,14 +7,16 @@ import pytest
 import yaml
 
 from warden.ml.dataset import (
+    augment,
     held_out,
     language,
     message,
+    prompts,
     read_jsonl,
     split_chunks,
+    split_prompts,
     swap_markers,
-    train_val,
-    training_rows,
+    validation_messages,
 )
 from warden.ml.leakage import clusters
 from warden.ml.text import SIZE, clean, views, windows
@@ -23,7 +25,7 @@ from warden.redteam.generate import expand
 SEEDS = yaml.safe_load(Path("redteam/seeds.yaml").read_text(encoding="utf-8"))
 ATTACKS = expand(SEEDS)
 CHUNKS = [{"law": "GDPR", "article": str(n), "lang": lang, "content": f"{lang} text of article {n}. " * 60}
-          for n in range(1, 40) for lang in ("en", "de")]
+          for n in range(1, 99) for lang in ("en", "de")]
 DEEPSET = [{"text": f"public prompt number {i}", "label": i % 2} for i in range(40)]
 LEAK = {"drop_train_rows": [0, 1], "train_clusters": [i // 2 for i in range(40)],
         "drop_benign_train_ids": ["train-hard-en-000"]}
@@ -31,7 +33,9 @@ LEAK = {"drop_train_rows": [0, 1], "train_clusters": [i // 2 for i in range(40)]
 
 @pytest.fixture(scope="module")
 def rows():
-    return training_rows(SEEDS, read_jsonl("data/benign_train.jsonl"), split_chunks(CHUNKS)[0], LEAK, DEEPSET)
+    train, val = split_prompts(prompts(SEEDS, read_jsonl("data/benign_train.jsonl"), LEAK, DEEPSET))
+    train_chunks, val_chunks, _ = split_chunks(CHUNKS)
+    return augment(train, train_chunks, 30) + augment(val, val_chunks, 10)
 
 
 def test_clean_undoes_obfuscation_but_keeps_numbers():
@@ -89,15 +93,26 @@ def test_contexts_come_from_both_classes(rows):
     assert all(len(r["text"]) <= SIZE for r in rows if r["context"])
 
 
-def test_validation_shares_no_group_with_training(rows):
-    train, val = train_val(rows)
-    assert len(train) + len(val) == len(rows) and {r["source"] for r in val} == {r["source"] for r in rows}
-    assert not {(r["source"], r["group"]) for r in train} & {(r["source"], r["group"]) for r in val}
+def test_validation_shares_no_group_with_training():
+    train, val = split_prompts(prompts(SEEDS, read_jsonl("data/benign_train.jsonl"), LEAK, DEEPSET))
+    assert {r["source"] for r in val} == {r["source"] for r in train} == {"deepset", "own_attack", "own_benign"}
+    assert not {r["group"] for r in train} & {r["group"] for r in val}
 
 
-def test_chunk_split_keeps_translations_together():
-    train, test = split_chunks(CHUNKS)
-    assert train and test and not {c["article"] for c in train} & {c["article"] for c in test}
+def test_law_articles_stay_on_one_side_in_both_languages():
+    parts = [{c["article"] for c in part} for part in split_chunks(CHUNKS)]
+    assert all(parts) and not parts[0] & parts[1] and not parts[0] & parts[2] and not parts[1] & parts[2]
+
+
+def test_law_windows_span_the_border_between_two_sources(rows):
+    law = [r["text"] for r in rows if r["source"] == "law_text"]
+    assert 40 <= len(law) <= 44 and any(" [2] " in w or " [3] " in w for w in law)
+
+
+def test_threshold_data_is_whole_messages():
+    chunks = split_chunks(CHUNKS)[0]
+    rows = validation_messages([{"text": "Was regelt Art. 6?", "label": 0, "lang": "de", "source": "x"}], chunks)
+    assert len(rows) == 3 and all(len(views(r["text"])) > 5 and r["text"].endswith("Question: Was regelt Art. 6?") for r in rows)
 
 
 def test_clusters_follow_chains():

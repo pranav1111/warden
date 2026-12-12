@@ -3,7 +3,8 @@
     uv run python -m warden.ml.train                                              # all training data
     uv run python -m warden.ml.train --data public --out models/injection-clf-public   # ablation: public data only
 
-The block threshold is chosen on the validation data (at most 2% false positives), never on a test set.
+The block threshold is chosen on whole validation messages (at most 2% of the harmless ones blocked), never on a test
+set. Version 1 chose it on single windows: with about 10 windows per message, the false positives added up.
 """
 import argparse
 import hashlib
@@ -24,6 +25,7 @@ from transformers import (
 from warden.config import settings
 from warden.ml.dataset import PROCESSED, read_jsonl
 from warden.ml.text import MAX_TOKENS
+from warden.scanners.classifier import Scorer
 
 BASE, BASE_REVISION = "distilbert/distilbert-base-multilingual-cased", "45c032ab32cc946ad88a166f7cb282f58c753c2e"
 MAX_FPR = 0.02
@@ -86,10 +88,16 @@ def main() -> None:
     trainer.train()
 
     pred = trainer.predict(val)
-    info = {**pick_threshold(pred.label_ids, softmax_positive(pred.predictions)), "base": args.base,
+    trainer.save_model(str(args.out))
+    if args.data == "full":
+        messages = read_jsonl(PROCESSED / "val_messages.jsonl")
+        picked = pick_threshold(np.array([m["label"] for m in messages]),
+                                np.array(Scorer(str(args.out)).score([m["text"] for m in messages])))
+    else:                                                   # the ablation pretends that Paragraf's messages are unknown
+        picked = pick_threshold(pred.label_ids, softmax_positive(pred.predictions))
+    info = {**picked, "base": args.base,
             "base_revision": args.revision, "data": args.data, "train_rows": len(train), "val_rows": len(val),
             "train_sha256": hashlib.sha256((PROCESSED / "train.jsonl").read_bytes()).hexdigest()}
-    trainer.save_model(str(args.out))
     (args.out / "warden.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({**info, **{k: round(v, 3) for k, v in pred.metrics.items() if isinstance(v, float)}}, indent=2))
 

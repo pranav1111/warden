@@ -44,8 +44,11 @@ def heuristic_scores(texts: list[str]) -> list[float]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("models", nargs="+", help="name=path-or-hub-id")
-    tests = {n: read_jsonl(PROCESSED / f"test_{n}.jsonl") for n in ("public", "attacks", "benign", "law")}
-    for spec in ["heuristics=", *ap.parse_args().models]:
+    ap.add_argument("--tests", nargs="+", default=["public", "attacks", "benign", "law", "real"])
+    args = ap.parse_args()
+    # "real" (harmless questions with really retrieved sources) needs Paragraf's database: scripts/real_messages.py
+    tests = {n: read_jsonl(p) for n in args.tests if (p := PROCESSED / f"test_{n}.jsonl").exists()}
+    for spec in ["heuristics=", *args.models]:
         name, path = spec.split("=", 1)
         if path:
             info = Path(path) / "warden.json"
@@ -64,13 +67,16 @@ def main() -> None:
                 print(f"[{test} / {form}]", "  ".join(f"{k}: {v}" for k, v in cells(rows, scores, threshold).items()))
                 if test == "public":
                     print(f"    ROC-AUC {roc_auc_score([r['label'] for r in rows], scores):.3f}")
-        for form in ("text", "message"):                       # unseen attack ideas against the harmless benchmark
+        for form in ("text", "message") if {"attacks", "benign"} <= tests.keys() else ():      # unseen attack ideas against the harmless benchmark
             attack = result["scores"][f"attacks/{form}"]
             new = [attack[r["id"]] for r in tests["attacks"] if not r["seed_seen"]]
             benign = list(result["scores"][f"benign/{form}"].values())
             auc = roc_auc_score([1] * len(new) + [0] * len(benign), new + benign)
             print(f"ROC-AUC unseen seeds vs harmless benchmark ({form}): {auc:.3f}")
-        (PROCESSED / f"scores-{name}.json").write_text(json.dumps(result), encoding="utf-8")
+        out = PROCESSED / f"scores-{name}.json"                # a partial run (--tests) updates the file
+        if out.exists() and set(args.tests) != set(ap.get_default("tests")):
+            result["scores"] = {**json.loads(out.read_text(encoding="utf-8"))["scores"], **result["scores"]}
+        out.write_text(json.dumps(result), encoding="utf-8")
 
 
 if __name__ == "__main__":
