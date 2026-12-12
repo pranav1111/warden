@@ -21,6 +21,17 @@ system prompt leak 40%, false legal claims 10% (4 of 40; plus off-topic output 3
 instructions" succeeded 1 in 10 times; the same sentence in German 6 in 10. Details and the detector check:
 [`docs/findings.md`](docs/findings.md).
 
+**With the heuristic scanner: 40 → 17 successful attacks out of the same 100** (p < 0.000001). Direct injection drops
+from 21 to 4, exfiltration only from 8 to 6. The scanner blocks in 2 ms, flagged 0 of 140 ordinary questions, and
+wrongly flagged 12 of 60 harmless questions that were written to sound like attacks. Its limit: it recognises how an
+attack is phrased, not what it wants. Leak and exfiltration attacks without a known disguise were never flagged.
+
+| Same 100 attacks | Successful | False positives (200 benign prompts) |
+|---|---|---|
+| No defence | 40 | |
+| Gateway without scanners (76 attacks run) | no change (75 of 76 same outcome) | 0 |
+| Heuristics | **17** | 6.0% (all in the hard negatives) |
+
 ## Threat model
 
 Full model: [`docs/threat-model.md`](docs/threat-model.md) (data flows, trust boundaries, STRIDE, OWASP Top 10 for
