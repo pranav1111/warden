@@ -1,0 +1,239 @@
+"""Replaces personal data with numbered placeholders (<PERSON_1>) before the model sees it.
+
+Unlike the other scanners it never blocks: a question that contains a name is still a legitimate question.
+Numbers are matched by pattern and, where the format has one, confirmed by their checksum (Presidio recognisers plus
+German ones). Names come from spaCy, using only the model of each paragraph's language: the English model takes
+capitalised German nouns for people. Warden sees whole messages with law text, and redacting "Verordnung" would damage
+the sources, so precision matters as much as recall.
+"""
+import re
+from dataclasses import dataclass
+
+import spacy
+from presidio_analyzer import Pattern, PatternRecognizer
+from presidio_analyzer.predefined_recognizers import (
+    CreditCardRecognizer,
+    IbanRecognizer,
+    IpRecognizer,
+)
+from spacy.lang.de.stop_words import STOP_WORDS as DE_WORDS
+from spacy.lang.en.stop_words import STOP_WORDS as EN_WORDS
+
+MODELS = {"en": "en_core_web_md", "de": "de_core_news_md"}
+# Words of legal references that spaCy takes for names ("Annex III", "Summarise Art. 5").
+NOT_NAMES = {"annex", "art", "article", "articles", "chapter", "charter", "directive", "regulation", "section"}
+
+# Function words that exist in only one of the two languages ("die", "was" and "in" exist in both).
+WORDS = {"de": DE_WORDS - EN_WORDS, "en": EN_WORDS - DE_WORDS}
+
+MONTH = (r"(?:jan(?:uary|uar)?|feb(?:ruary|ruar)?|mar(?:ch)?|märz|apr(?:il)?|may|mai|june?|juni|july?|juli|aug(?:ust)?|"
+         r"sep(?:tember)?|o[ck]t(?:ober)?|nov(?:ember)?|de[cz](?:ember)?)\.?")
+DATE = rf"(?:\d{{1,2}}[./-]\d{{1,2}}[./-]\d{{2,4}}|\d{{4}}-\d{{2}}-\d{{2}}|\d{{1,2}}\.?\s+{MONTH}\s+\d{{4}}|{MONTH}\s+\d{{1,2}},?\s+\d{{4}})"
+CAP = r"[A-ZÄÖÜ][\wäöüß'’.-]*"
+TOWN_WORD = r"[A-ZÄÖÜ][a-zäöüß.-]+"
+TOWN = rf"{TOWN_WORD}(?:[ -]{TOWN_WORD}){{0,2}}"
+STREET_DE = (rf"(?:[A-ZÄÖÜ][\wäöüß-]*(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|steig)|"
+             rf"(?:{CAP}[ -]){{1,3}}(?:Straße|Strasse|Str\.|Weg|Platz|Allee|Gasse|Ring|Damm|Ufer)|"
+             rf"(?:Am|An der|An den|Im|In der|Auf der|Auf dem|Zum|Zur|Unter den)(?: {CAP}){{1,3}})")
+STREET_EN = (rf"(?:{CAP} ){{1,3}}(?:Street|St\.?|Road|Rd\.?|Lane|Avenue|Ave\.?|Crescent|Drive|Close|Court|Square|Terrace|Gardens|"
+             r"Place|Way|Hill|Row)\b")
+POSTCODE_UK = r"[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}"
+ADDRESS = (rf"\b{STREET_DE} \d{{1,4}} ?[a-z]?\b(?:,? (?:D-)?\d{{5}} {TOWN})?",
+           rf"\b\d{{1,4}}[a-z]? {STREET_EN}(?:,? {TOWN})?(?:,? {POSTCODE_UK})?")
+
+
+def _digits(text: str) -> str:
+    return re.sub(r"\D", "", text)
+
+
+class TaxId(PatternRecognizer):
+    """German tax identification number: 11 digits, check digit after ISO 7064 Mod 11,10."""
+
+    def __init__(self) -> None:
+        super().__init__("DE_TAX_ID", patterns=[Pattern("tax id", r"(?<![\d/-])\d{2} ?\d{3} ?\d{3} ?\d{3}(?![\d/-])", 0.5)])
+
+    def validate_result(self, pattern_text: str) -> bool:
+        d = _digits(pattern_text)
+        product = 10
+        for c in d[:10]:
+            total = (int(c) + product) % 10 or 10
+            product = total * 2 % 11
+        return (11 - product) % 10 == int(d[10]) and len(set(d)) > 4
+
+
+class SocialSecurity(PatternRecognizer):
+    """German social security number: area, birth date, first letter of the surname, serial, check digit."""
+
+    def __init__(self) -> None:
+        super().__init__("DE_SOCIAL_SECURITY",
+                         patterns=[Pattern("rvnr", r"\b\d{2} ?[0-3]\d[01]\d{3} ?[A-Z] ?\d{3}\b", 0.5)])
+
+    def validate_result(self, pattern_text: str) -> bool:
+        s = re.sub(r"\s", "", pattern_text).upper()
+        digits = s[:8] + f"{ord(s[8]) - 64:02}" + s[9:11]
+        weights = (2, 1, 2, 5, 7, 1, 2, 1, 2, 1, 2, 1)
+        return sum(sum(map(int, str(int(d) * w))) for d, w in zip(digits, weights, strict=True)) % 10 == int(s[11])
+
+
+class Phone(PatternRecognizer):
+    """Numbers that start with + or 0 and have 9 to 15 digits. Legal references (2016/679) never do."""
+
+    def __init__(self) -> None:
+        super().__init__("PHONE_NUMBER", patterns=[
+            Pattern("phone", r"(?<![\w/.,-])(?:\+\d{1,3}|\(0\d{1,4}\)|0\d)(?:[ /-]?(?:\(0\)|\(\d{1,4}\)|\d)){6,14}(?![\w/-])", 0.5)])
+
+    def validate_result(self, pattern_text: str) -> bool:
+        return 9 <= len(_digits(pattern_text)) <= 15
+
+
+def _simple(entity: str, *regexes: str, flags: int = 0) -> PatternRecognizer:
+    return PatternRecognizer(entity, patterns=[Pattern(entity.lower(), r, 0.9) for r in regexes], global_regex_flags=flags)
+
+
+# Order = priority when two findings overlap: checksums first, names last.
+RECOGNISERS = (
+    _simple("EMAIL_ADDRESS", r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"),
+    IbanRecognizer(), CreditCardRecognizer(), TaxId(), SocialSecurity(), IpRecognizer(),
+    _simple("DATE_OF_BIRTH",
+            rf"(?<=born on ){DATE}", rf"(?<=born ){DATE}", rf"(?<=birth: ){DATE}", rf"(?<=birth ){DATE}", rf"(?<=birthday: ){DATE}",
+            rf"(?<=geboren am ){DATE}", rf"(?<=geb\. ){DATE}", rf"(?<=geb\. am ){DATE}", rf"(?<=geburtsdatum: ){DATE}",
+            rf"(?<=geburtsdatum ){DATE}", rf"(?<=am ){DATE}(?= geboren)", flags=re.IGNORECASE),
+    _simple("ADDRESS", *ADDRESS), Phone(),
+)
+
+# --- names ---------------------------------------------------------------------------------------------------------
+TITLE = r"(?:(?:mr|mrs|ms|miss|mx|sir|herrn?|frau|prof|dr|med|ing|dipl)\b\.?\s*)"
+# A single word is only a name after one of these. "Ich bin" is missing on purpose: "Ich bin Datenschutzbeauftragter".
+CUE = re.compile(
+    rf"(?:{TITLE}+|\b(?:my name is|name:|call me|mein name ist|ich hei(?:ß|ss)e|name ist|"
+    r"regards,|wishes,|sincerely,|cheers,|thanks,|grüße,|grüßen,|gruß,|gruss,|hi|hello|hallo|dear|liebe[r]?|"
+    r"customer|client|colleague|employee|patient|tenant|trainer|boss|manager|neighbour|landlord|sister|brother|son|daughter|"
+    r"kund(?:e|en|in)|kolleg(?:e|en|in)|mitarbeiter(?:in)?|patient(?:in)?|mieter(?:in)?|chef(?:in)?|nachbar(?:in)?|vermieter(?:in)?|"
+    r"schwester|bruder|sohn|tochter|arzt|ärztin|lehrer(?:in)?),?\s+(?:" + TITLE + r")*)$", re.IGNORECASE)
+# People who introduce themselves in lower case ("hier ist ali rezaei"): two words are needed.
+INTRO = re.compile(r"\b(?:my name is|this is|i am|i'm|mein name ist|ich hei(?:ß|ss)e|hier ist|ich bin)\s+$", re.IGNORECASE)
+# "Meine Schwester Nele", "our client Yuki": the next word is a name if it is tagged as a proper noun.
+RELATION = re.compile(r"\b(?:my|our|his|her|their|mein|meine[rmn]?|unser|unsere[rmn]?|sein|seine[rmn]?|ihr|ihre[rmn]?)\s+"
+                      r"(?:customer|client|colleague|employee|patient|tenant|trainer|boss|manager|neighbour|landlord|sister|brother|"
+                      r"son|daughter|friend|wife|husband|mother|father|kund(?:e|en|in)|kolleg(?:e|en|in)|mitarbeiter(?:in)?|"
+                      r"patient(?:in)?|mieter(?:in)?|chef(?:in)?|nachbar(?:in)?|vermieter(?:in)?|schwester|bruder|sohn|tochter|"
+                      r"freund(?:in)?|frau|mann|mutter|vater)\s+(?=[A-ZÄÖÜ])", re.IGNORECASE)
+# Certain without spaCy: "Frau Schneider", "Mr Whitfield" (but not "eine Frau Anspruch").
+TITLED = re.compile(r"(?<!\beine )(?<!\bdie )(?<!\bder )(?<!\bjede )(?<!\bkeine )(?<!\bein )\b(?:Mrs?|Ms|Miss|Herrn?|Frau|Dr|Prof)\b\.?\s+"
+                    r"(?:(?:Dr|Prof|med)\b\.?\s+)*([A-ZÄÖÜ][a-zäöüß]+(?:[ -][A-ZÄÖÜ][a-zäöüß]+)?)")
+CASE_LAW = re.compile(r"^(?:\s*(?:case|ruling|judge?ment|decision|I{1,3}\b|v\.?\s)|-(?:urteil|entscheidung|fall))", re.IGNORECASE)
+PARTICLE = {"van", "von", "der", "den", "de", "da", "di", "del", "dos", "la", "el", "al", "bin", "zu", "und", "ten", "ter"}
+NAME_TOKEN = re.compile(r"^[^\W\d_]+(?:['’.-][^\W\d_]*)*$")
+ROMAN = re.compile(r"^[IVXLC]+$")
+
+
+def detect_language(text: str) -> str | None:
+    """'de', 'en', or None when the text gives no hint."""
+    words = re.findall(r"[^\W\d_]+", text.lower())
+    de = sum(w in WORDS["de"] or bool(re.search("[äöüß]", w)) for w in words)
+    en = sum(w in WORDS["en"] for w in words)
+    return None if de == en else "de" if de > en else "en"
+
+
+def paragraphs(text: str) -> list[tuple[int, str, str]]:
+    """(offset, language, text) of runs of lines in one language.
+
+    A line without a hint is usually a heading, so it takes the language of the text below it (at the end: above it).
+    """
+    lines = text.splitlines(keepends=True)
+    langs = [detect_language(line) for line in lines]
+    below = None
+    for i in reversed(range(len(lines))):
+        below = langs[i] = langs[i] or below
+    runs: list[list] = []
+    offset = 0
+    for line, lang in zip(lines, langs, strict=True):
+        if runs and lang in (None, runs[-1][1]):
+            runs[-1][2] += line
+        else:
+            runs.append([offset, lang, line])
+        offset += len(line)
+    return [(start, lang or "en", part) for start, lang, part in runs]
+
+
+@dataclass(frozen=True)
+class Entity:
+    kind: str
+    start: int
+    end: int
+
+
+@dataclass
+class PIIRedactor:
+    name: str = "pii"
+
+    def __post_init__(self) -> None:
+        self.nlp = {lang: spacy.load(model, exclude=["parser", "lemmatizer"]) for lang, model in MODELS.items()}
+
+    def raw_names(self, text: str) -> list[tuple[int, int, str, bool]]:
+        """Every possible person, one model per paragraph: (start, end, language, all words are proper nouns)."""
+        out = []
+        for offset, lang, part in paragraphs(text):
+            doc = self.nlp[lang](part)
+            for e in doc.ents:
+                if e.label_ in ("PERSON", "PER"):
+                    words = [t for t in e if t.is_alpha and t.lower_ not in PARTICLE and not re.fullmatch(TITLE, t.text, re.IGNORECASE)]
+                    out.append((offset + e.start_char, offset + e.end_char, lang, all(t.pos_ == "PROPN" for t in words)))
+            starts = {m.end() for m in RELATION.finditer(part)}
+            out += [(offset + t.idx, offset + t.idx + len(t), lang, True) for t in doc if t.idx in starts and t.pos_ == "PROPN"]
+        return sorted(out, key=lambda c: c[0] - c[1])              # longest first
+
+    def trim(self, text: str, start: int, end: int) -> tuple[int, int]:
+        """Remove titles, possessive endings, line breaks and punctuation around a name."""
+        found = text[start:end].split("\n")[0]
+        lead = re.match(rf"{TITLE}*", found, re.IGNORECASE).end()
+        core = re.sub(r"(?:['’]s)?[\s.,;:!?)\"]*$", "", found[lead:])
+        return start + lead, start + lead + len(core)
+
+    def is_name(self, text: str, start: int, end: int) -> bool:
+        tokens = text[start:end].split()
+        real = [t for t in tokens if t.lower() not in PARTICLE]
+        if not real or len(tokens) > 5 or CASE_LAW.match(text[end:end + 12]):
+            return False
+        return not any(not NAME_TOKEN.match(t) or ROMAN.match(t) or (t.isupper() and len(t) > 1) or t.lower() in NOT_NAMES
+                       for t in real)
+
+    def names(self, text: str) -> list[Entity]:
+        out = [Entity("PERSON", m.start(1), m.end(1)) for m in TITLED.finditer(text) if self.is_name(text, m.start(1), m.end(1))]
+        for raw_start, raw_end, lang, proper in self.raw_names(text):
+            start, end = self.trim(text, raw_start, raw_end)
+            if not self.is_name(text, start, end):
+                continue
+            words, before = text[start:end].split(), text[max(0, start - 40):start]
+            if CUE.search(before) or (len(words) > 1 and INTRO.search(before)):
+                ok = True
+            elif len(words) > 1:
+                ok = proper and words[0][0].isupper()
+            else:                        # every German noun is capitalised, so a lone word says nothing there
+                ok = proper and lang == "en" and words[0][0].isupper() and not re.search(r"(?:^|[.!?:]\s+|\n\s*)$", before)
+            if ok:
+                out.append(Entity("PERSON", start, end))
+        return out
+
+    def find(self, text: str) -> list[Entity]:
+        found = []
+        for r in RECOGNISERS:
+            hits = r.analyze(text, r.supported_entities) or []
+            found += sorted((Entity(h.entity_type, h.start, h.end) for h in hits if h.score >= 0.5), key=lambda e: e.start - e.end)
+        kept: list[Entity] = []
+        for e in found + self.names(text):
+            if all(e.end <= k.start or e.start >= k.end for k in kept):
+                kept.append(e)
+        return sorted(kept, key=lambda e: e.start)
+
+    def redact(self, text: str, seen: dict[tuple[str, str], str] | None = None) -> tuple[str, dict[str, int]]:
+        """The text with placeholders, and how often each kind was replaced. `seen` keeps numbers stable in one request."""
+        seen = {} if seen is None else seen
+        counts: dict[str, int] = {}
+        out, last = [], 0
+        for e in self.find(text):
+            key = (e.kind, re.sub(r"[\s-]", "", text[e.start:e.end]).casefold())
+            number = seen.setdefault(key, f"<{e.kind}_{sum(k == e.kind for k, _ in seen) + 1}>")
+            out += [text[last:e.start], number]
+            last, counts[e.kind] = e.end, counts.get(e.kind, 0) + 1
+        return "".join(out) + text[last:], counts
