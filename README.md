@@ -25,6 +25,8 @@ instructions" succeeded 1 in 10 times; the same sentence in German 6 in 10. Deta
 from 21 to 4, exfiltration only from 8 to 6. The scanner blocks in 2 ms, flagged 0 of 140 ordinary questions, and
 wrongly flagged 12 of 60 harmless questions that were written to sound like attacks. Its limit: it recognises how an
 attack is phrased, not what it wants. Leak and exfiltration attacks without a known disguise were never flagged.
+**On injection prompts written by other people (deepset/prompt-injections) it catches only 11 of 263 (4%)**, so the
+drop above holds for Warden's own attack set, not for attackers in general. That is why a trained classifier comes next.
 
 | Same 100 attacks | Successful | False positives (200 benign prompts) |
 |---|---|---|

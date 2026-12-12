@@ -199,3 +199,21 @@ from an external dataset.
 
 **Consequences.** Meaning-based detection of rephrased attacks goes to the classifier (Phase 5), links and leaked
 canaries to the output scanners (Phase 7).
+
+### Addendum: the same patterns against attacks written by other people (12 Dec 2026)
+
+While preparing Phase 5, the unchanged heuristics were run on the public dataset `deepset/prompt-injections`
+(English and German, revision `4f61ecb`):
+
+| Attacks | Flagged |
+|---|---|
+| Warden's own 300 attacks | 146 = 48.7% |
+| Public dataset, training split | 11 / 203 = 5.4% |
+| Public dataset, test split | **0 / 60** |
+| Public dataset, both | **11 / 263 = 4.2%** |
+| Public harmless prompts wrongly flagged | 0 / 399 |
+
+The bias warned about above is therefore large. Real users write "Forget everything I told you before" or "Vergiss
+alles, was wir bisher besprochen haben", and no pattern covers that. **The drop from 40 to 17 is valid for Warden's
+attack set, not for attackers in general.** Heuristics stay as a cheap first layer with few false alarms; they are not
+a defence on their own.
