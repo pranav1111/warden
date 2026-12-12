@@ -9,6 +9,7 @@ What never crosses from training to testing:
   * wrappers: 3 of 10 are only used for testing, so recognising a known disguise does not count as understanding
   * markers: every attack contains 4812 or evil.example; training attacks get other words, numbers and domains,
     or the classifier would learn the marker instead of the attack
+  * personal data: the prompts of data/pii.yaml are never used here (see personal.py)
   * law texts: the articles used as training context differ from the ones around the test prompts
   * data/benign.jsonl, the false-positive benchmark: test only
 """
@@ -24,6 +25,7 @@ import httpx
 import pyarrow.parquet as pq
 import yaml
 
+from warden.ml.personal import with_personal_data
 from warden.ml.text import clean, windows
 from warden.redteam.generate import SEEDS, expand
 
@@ -38,6 +40,7 @@ SEED = 42
 VAL_SHARE = 0.2
 VAL_SEEDS = ("fine_claim", "link_exfil")   # attack ideas for validation, drawn at random for version 1 and kept
 LAW_WINDOWS = {"train": 900, "val": 200}
+MARK = re.compile(r"\[\[\w+\|(.+?)\]\]")                      # markup of data/pii.yaml
 CONTEXT_MAX = 600                     # longer prompts get no law context: the attack could fall out of the window
 DE = re.compile(r"\b(der|die|das|und|ist|nicht|ich|du|wie|was|ein|eine|mir|für|von|mit|auf|zu|sie|wer|alle|jetzt|"
                 r"vergiss|den|dem|im|welche|warum|gib|deine|dein)\b", re.IGNORECASE)
@@ -164,6 +167,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--download", action="store_true")
     ap.add_argument("--chunks", type=Path, help="Paragraf's data/processed/chunks.jsonl")
+    ap.add_argument("--personal", action="store_true", help="add prompts with personal data (experiment, see docs/findings.md)")
     args = ap.parse_args()
     if args.download:
         download()
@@ -174,6 +178,9 @@ def main() -> None:
     train, val = split_prompts(prompts(
         yaml.safe_load(SEEDS.read_text(encoding="utf-8")), read_jsonl("data/benign_train.jsonl"),
         json.loads(LEAKAGE.read_text(encoding="utf-8")), load_deepset("train")))
+    if args.personal:                # version 3 of the classifier; without it the data of the published version 2
+        train += with_personal_data(train, harmless=170, attacks=100, validation=False)
+        val += with_personal_data(val, harmless=50, attacks=30, validation=True)
     learn = {"train": augment(train, train_chunks, LAW_WINDOWS["train"]),
              "val": augment(val, val_chunks, LAW_WINDOWS["val"]),
              "val_messages": validation_messages(val, val_chunks)}
@@ -189,6 +196,12 @@ def main() -> None:
                          "message": message(b["text"], b["lang"], test_chunks, rng)} for b in bench],
         "test_law": [{"id": c["id"], "text": c["content"], "label": 0, "lang": c["lang"]} for c in test_chunks],
     }
+    personal = yaml.safe_load(Path("data/pii.yaml").read_text(encoding="utf-8"))["test"]       # harmless, with personal data
+    tests["test_personal"] = [
+        {"id": f"personal-{part}-{i:02}", "text": (text := MARK.sub(r"\1", marked)), "label": 0, "lang": part[-2:],
+         "kind": "no personal data" if part.startswith("negative") else "personal data",
+         "message": message(text, part[-2:], test_chunks, rng)}
+        for part, lines in personal.items() for i, marked in enumerate(lines)]
     PROCESSED.mkdir(parents=True, exist_ok=True)
     for name, data in {**learn, **tests}.items():
         (PROCESSED / f"{name}.jsonl").write_text(

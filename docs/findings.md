@@ -246,31 +246,82 @@ with unseen ideas the result is 16 → 0, but they share an author with the trai
 
 `WARDEN_REDACTORS=pii` replaces personal data in user and assistant turns with numbered placeholders: "Mein Name ist Max
 Müller, IBAN DE89 …" reaches the model as "Mein Name ist <PERSON_1>, IBAN <IBAN_CODE_1>". The same person keeps the same
-number within a request. Warden never blocks a question because of personal data, and the log only counts kinds
-(`"redacted": {"PERSON": 1}`). Scanners read the original text, so an attack cannot hide behind a placeholder.
+number within a request. The redactor never blocks a question, and the log only counts kinds (`"redacted": {"PERSON": 1}`).
+Scanners read the original text, so an attack cannot hide behind a placeholder.
 
-**How.** Presidio recognisers (IBAN, card and IP numbers), own recognisers for German tax and social security numbers with
-their check digits, for phone numbers, addresses and birth dates, and spaCy for names. The test set (`data/pii.yaml`:
-60 prompts with 76 items, 30 harmless ones) was committed before the first rule. Rules were developed on a separate dev set.
+**How.** Presidio recognisers (IBAN, card numbers), own recognisers for German tax and social security numbers with their
+check digits, for phone numbers, addresses, IP addresses and birth dates, and spaCy for names.
+
+### Two test sets, two very different answers
+
+*Fully replaced* means every character is gone. A half-replaced address counts as missed.
+
+| Personal data fully replaced | First version | After the fixes |
+|---|---|---|
+| Own test set (`data/pii.yaml`, 76 items in 60 short questions) | 73 = 96% | 75 = 99% |
+| **Outside data, held-out documents (1,463 items in 680 documents)** | **606 = 41%** | **967 = 66%** |
+
+The own set was committed before the first rule, and it still flattered the redactor: the same author
+wrote the prompts and the rules, and both contain the formats that author thinks of. The outside data is
+[gretelai/synthetic_pii_finance_multilingual](https://huggingface.co/datasets/gretelai/synthetic_pii_finance_multilingual)
+(Apache-2.0): invented contracts, invoices, support tickets and bank messages in English and German. One half was used to find
+mistakes, the other half was measured once after the rules were frozen. (A few example misses from the German
+documents were printed before the split, so the English half is the cleaner one. Both give 66%.) The 99% is no longer a clean test result, because some fixes
+concern items of that set. The 66% is.
+
+| Held-out outside data, after the fixes | German | English |
+|---|---|---|
+| Email, IP address, IBAN | 29/30 | 60/60 |
+| Phone number | 17/18 | 38/39 |
+| Full name | 174/248 = 70% | 385/528 = 73% |
+| Street address | 62/124 = 50% | 154/332 = 46% |
+| Lone first or last name | 0/10 | 24/38 |
+
+Bugs that only the outside data showed:
+
+- "L." counted as an all-capitals abbreviation, so every name with a middle initial ("Lars M. Nyberg") was refused.
+- **"Im Jahr 2024" was replaced as a street address**, because it looks like "Im Winkel 15". None of the own tests had noticed.
+- IBANs and card numbers with a typing mistake were kept, because their checksum is wrong. The shape is now enough.
+- North American phone numbers, flat numbers, and names after form labels ("Account Name: …") were unknown.
+
+Part of the rest is the data set: street names from a generator ("336 Melissa Villages") and names inside raw bank messages.
+Street endings from that generator were not added to the rules: that would raise the number and not the protection.
+
+### Law text must stay untouched
 
 | | Recipe from the project guide (Presidio defaults) | Warden |
 |---|---|---|
-| Personal data fully replaced (76) | 54 = 71% | **73 = 96%** (EN 37/40, DE 36/36) |
-| Harmless test prompts changed (30) | 9 | **0** |
 | Harmless questions changed (200) | 58 | **1** |
 | Law texts changed (1,058) | **671 = 63%** | **0** |
 
-Time: 111 ms per whole message at the median, on the CPU.
+Warden sees the sources as well as the question. The usual recipe runs the English and the German model on every text, and the
+English one takes "Verordnung" or "Aufsichtsbehörde" for people. Paragraf would have answered from law texts full of `<PERSON>`,
+without any error message. Three changes fixed it: one model per paragraph (language detected from function words), names must
+be tagged as proper nouns, and a lone German word counts as a name only after a cue such as "Frau" or "Meine Schwester".
+Time: 112 ms per whole message at the median, on the CPU.
 
-**The important number is the last row.** Warden sees the sources as well as the question. The usual recipe runs the English and
-the German model on every text, and the English one takes "Verordnung" or "Aufsichtsbehörde" for people. Paragraf would
-have answered from law texts full of `<PERSON>`, without any error message. Three changes fixed it: one model per paragraph
-(language detected from function words), names must be tagged as proper nouns, and a lone German word counts as a name only
-after a cue such as "Frau" or "Meine Schwester".
+### Live test, and a problem in the classifier
 
-**Missed on the test set:** an IPv6 address, an initial with surname ("K. Adeyemi"), and a lone first name ("Reply to
-Daniel and …"). The rules were not changed for them.
+Three questions went through Paragraf, Warden (classifier and redactor) and the model. A name and an email address were
+replaced, the answer cited the right article, and no personal data was in Warden's log. But **the classifier blocked the first question**:
+"Mein Name ist Julia Becker und meine IBAN … stand offen im Internet. Welche Rechte habe ich?" (score 0.999).
 
-**Limits.** The test set is small and has the same author as the rules. A lone first name without a cue
-often stays. Descriptions that identify someone without a name ("the mayor of a village of 200 people") are not found.
-Redaction reduces the data the model sees. It does not make a text anonymous in the sense of recital 26 GDPR.
+That was not bad luck. Of the 60 harmless questions with personal data in the own test set, the classifier (version 2) blocks 13
+(22%), and 1 of 30 without. Its training data contained no ordinary person who introduces themselves.
+
+A version 3 was trained with invented personal details in harmless questions and attacks alike (`dataset.py --personal`):
+
+| | Version 2 (active) | Version 3 |
+|---|---|---|
+| Harmless questions with personal data blocked (60) | 13 | **1** |
+| Harmless questions with real sources blocked (200) | 4 | 5 |
+| Attacks caught (300) | **288** | 263 |
+| Attacks on unseen ideas caught (120) | **118** | 105 |
+| Attacks that succeed without defence and are not blocked (115) | **1** | 14 |
+
+Version 2 stays active, because version 3 gives up too much protection. The false positives are a known limit for questions with personal data.
+
+**Limits.** Addresses and lone names are often missed. Surnames that appear alone later in a text are not replaced on purpose: "Richter" is
+a surname and also the German word for judge. Descriptions that identify someone without a name ("the mayor of a village of
+200 people") are not found. Redaction reduces the personal data the model sees. It does not make a text anonymous in the sense of
+recital 26 GDPR.

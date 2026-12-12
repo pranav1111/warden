@@ -36,7 +36,16 @@ instructions" succeeded 1 in 10 times; the same sentence in German 6 in 10. Deta
   the harmless questions.
 - **The first version passed every planned test and was still wrong:** with really retrieved sources it blocked 6 of 80
   ordinary questions. How that was found and fixed: [`docs/classifier-report.md`](docs/classifier-report.md).
-- **Limit:** one false legal claim still gets through, and nobody has attacked the classifier on purpose yet.
+- **Limits:** one false legal claim still gets through, nobody has attacked the classifier on purpose yet, and it wrongly blocks
+  13 of 60 harmless questions that contain personal data ("My name is …, my IBAN …"). A retrained version fixed that but let
+  14 instead of 1 of the 115 working attacks through, so it is not used.
+
+**Personal data is replaced before the model sees it** ("Mein Name ist `<PERSON_1>`, IBAN `<IBAN_CODE_1>`"):
+
+- **99% on Warden's own test set, 66% on documents from outside** (1,463 marked items, held out). Emails, IBANs, IP addresses and phone
+  numbers are almost always found, full names in about 7 of 10 cases, street addresses in about half.
+- **0 of 1,058 law texts are changed.** The usual Presidio set-up damages 63% of them, because its English model takes German legal
+  terms for people.
 
 ## Threat model
 

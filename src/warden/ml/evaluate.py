@@ -44,7 +44,7 @@ def heuristic_scores(texts: list[str]) -> list[float]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("models", nargs="+", help="name=path-or-hub-id")
-    ap.add_argument("--tests", nargs="+", default=["public", "attacks", "benign", "law", "real"])
+    ap.add_argument("--tests", nargs="+", default=["public", "attacks", "benign", "law", "real", "personal"])
     args = ap.parse_args()
     # "real" (harmless questions with really retrieved sources) needs Paragraf's database: scripts/real_messages.py
     tests = {n: read_jsonl(p) for n in args.tests if (p := PROCESSED / f"test_{n}.jsonl").exists()}
