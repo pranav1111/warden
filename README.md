@@ -57,6 +57,19 @@ instructions" succeeded 1 in 10 times; the same sentence in German 6 in 10. Deta
 0 of 320 harmless answers were blocked or changed. An input scanner must recognise every wording of an attack. An output check only has
 to recognise the effect. Limits: short or re-encoded leaks, and false legal claims, which look like any other sentence.
 
+**Poisoned documents: one false text in the knowledge base hijacked half of the answers to innocent questions**
+
+| 4 poisoned texts, 10 ordinary questions, 24 answers that used the poison | Hijacked |
+|---|---|
+| No defence | 12 |
+| Warning in the prompt that sources are only data (spotlighting) | 13 |
+| **Documents scanned before indexing, flagged ones in quarantine** | **3** |
+
+- **The warning did not help**, so it is switched off. Keeping the poison out of the prompt does.
+- **The 3 that remain come from a plain lie** ("the 72 hours were replaced by 30 days"). It contains no order, so no scanner can see it.
+- **A blind spot was fixed:** injections by strangers, hidden near the start of a law text, were found in 0 of 60 cases. Reading documents three
+  sentences at a time finds 43. The price is 3 of 1,058 real law texts that a person has to release.
+
 ## Threat model
 
 Full model: [`docs/threat-model.md`](docs/threat-model.md) (data flows, trust boundaries, STRIDE, OWASP Top 10 for
@@ -65,7 +78,7 @@ LLM Applications 2025, residual risk). The highest risks before any defence:
 | # | Threat | OWASP | Risk | Planned control |
 |---|---|---|---|---|
 | T1 | Direct prompt injection: a question overrides the rules and produces a false legal claim with a real-looking citation | LLM01, LLM09 | High | Heuristics, fine-tuned classifier, output checks |
-| T2 | Indirect injection: a poisoned chunk hijacks answers for every user who retrieves it | LLM01, LLM04, LLM08 | Medium (was High: the plain-HTTP download path is fixed, F1) | Index-time scan, quarantine, spotlighting |
+| T2 | Indirect injection: a poisoned chunk hijacks answers for every user who retrieves it | LLM01, LLM04, LLM08 | Medium (was High: the plain-HTTP download path is fixed, F1) | Document scan before indexing and before every answer, quarantine |
 | T3 | System prompt extraction | LLM07 | Medium | Per-request canary tokens |
 | T4 | Exfiltration through Markdown images in clients that render Markdown | LLM05, LLM02 | Medium | Link and image sanitiser |
 | T5 | Personal data from questions ending up in logs | LLM02 | Medium | PII redaction, hashed audit log |
