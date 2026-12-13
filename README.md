@@ -70,6 +70,20 @@ to recognise the effect. Limits: short or re-encoded leaks, and false legal clai
 - **A blind spot was fixed:** injections by strangers, hidden near the start of a law text, were found in 0 of 60 cases. Reading documents three
   sentences at a time finds 43. The price is 3 of 1,058 real law texts that a person has to release.
 
+**One file decides, and the log keeps no texts:** [`policy.yaml`](policy.yaml) lists every check, its action and the limits. `mode: shadow` lets everything
+through and only writes down what would have been stopped, so a new rule can be tried on real traffic first. The audit log holds request id, decision, scores
+and keyed fingerprints instead of prompts, and is deleted after 30 days.
+
+## Run it
+
+```bash
+uv run uvicorn warden.app:app --port 8080                            # reads policy.yaml
+WARDEN_POLICY=policies/limits-only.yaml uv run uvicorn warden.app:app --port 8080
+```
+
+Then point any OpenAI client at `http://localhost:8080/v1`, for Paragraf with `PARAGRAF_LLM_BASE_URL`. Set `WARDEN_AUDIT_KEY` (at least 32 random characters) if
+fingerprints should stay comparable after a restart. The classifier has to be trained once: [`docs/classifier-report.md`](docs/classifier-report.md).
+
 ## Threat model
 
 Full model: [`docs/threat-model.md`](docs/threat-model.md) (data flows, trust boundaries, STRIDE, OWASP Top 10 for

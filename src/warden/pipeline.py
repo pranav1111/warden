@@ -6,6 +6,7 @@ changes nothing.
 """
 import re
 import secrets
+import threading
 from dataclasses import dataclass, field
 
 from warden.core import Context, Finding, OutputScanner, Redactor, Scanner, Verdict
@@ -45,18 +46,31 @@ class Pipeline:
     redactors: list[Redactor] = field(default_factory=list)
     output_redactors: list[Redactor] = field(default_factory=list)
     canary: bool = False         # add a random code to every system prompt (the leak scanner looks for it)
+    log_only: set[str] = field(default_factory=set)      # scanners whose findings are written down but never block
+    # One scan at a time: two classifier calls in parallel abort the whole process on the Apple GPU (found in Phase 9).
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
-    def _decide(self, findings: list[Finding]) -> str:
-        thresholds = {s.name: s.threshold for s in self.input_scanners + self.output_scanners}
-        return "block" if any(f.score >= thresholds.get(f.scanner, 1.0) for f in findings) else "allow"
+    def _decide(self, verdict: Verdict) -> Verdict:
+        thresholds = {s.name: s.threshold for s in self.input_scanners + self.output_scanners if s.name not in self.log_only}
+        verdict.blocked_by = next((f.scanner for f in verdict.findings if f.scanner in thresholds and f.score >= thresholds[f.scanner]), "")
+        verdict.action = "block" if verdict.blocked_by else "allow"
+        return verdict
+
+    @property
+    def can_block_input(self) -> bool:
+        return any(s.name not in self.log_only for s in self.input_scanners)
 
     def check_messages(self, messages: list[dict]) -> Verdict:
-        """Scan what the client sent (user turns only: the system prompt is the operator's own text)."""
-        texts = [text_of(m) for m in messages if m.get("role") == "user"]
+        """Scan everything except the operator's own system prompt. Invented assistant turns can carry an attack as well."""
+        with self.lock:
+            return self._check_messages(messages)
+
+    def _check_messages(self, messages: list[dict]) -> Verdict:
+        texts = [text_of(m) for m in messages if m.get("role") not in OPERATOR]
         findings = [f for s in self.input_scanners for t in texts if (f := s.scan(t)) is not None]
         context = Context(system_text="\n".join(text_of(m) for m in messages if m.get("role") in OPERATOR),
                           user_text="\n".join(text_of(m) for m in messages if m.get("role") not in OPERATOR))
-        verdict = Verdict(action=self._decide(findings), findings=findings, messages=messages, context=context)
+        verdict = self._decide(Verdict(findings=findings, messages=messages, context=context))
         if verdict.action == "allow" or not self.enforce:
             cleaned, verdict.redacted = self._redact(messages, context)
             if self.enforce:
@@ -70,10 +84,10 @@ class Pipeline:
         message, and as a whole it misses most orders that are hidden at the start of a legal text (docs/findings.md, Phase 8).
         """
         verdicts = []
-        for text in texts:
-            parts = [text, *sentence_groups(text)]
-            findings = [f for s in self.input_scanners if (f := scan_any(s, parts)) is not None]
-            verdicts.append(Verdict(action=self._decide(findings), findings=findings))
+        with self.lock:
+            for text in texts:
+                parts = [text, *sentence_groups(text)]
+                verdicts.append(self._decide(Verdict(findings=[f for s in self.input_scanners if (f := scan_any(s, parts)) is not None])))
         return verdicts
 
     def _add_canary(self, messages: list[dict], context: Context) -> list[dict]:
@@ -108,9 +122,12 @@ class Pipeline:
         return ([copy(m) for m in messages] if self.redactors else messages), total
 
     def check_output(self, text: str, context: Context | None = None) -> Verdict:
-        context = context or Context()
+        with self.lock:
+            return self._check_output(text, context or Context())
+
+    def _check_output(self, text: str, context: Context) -> Verdict:
         findings = [f for s in self.output_scanners if (f := s.scan(text, context)) is not None]
-        verdict = Verdict(action=self._decide(findings), findings=findings, text=text)
+        verdict = self._decide(Verdict(findings=findings, text=text))
         if verdict.action == "allow" or not self.enforce:
             cleaned = text
             for r in self.output_redactors:

@@ -1,0 +1,4 @@
+# Measurement: what do the limits do on their own? No scanners, no rate limit (the red-team client sends everything from one address).
+mode: enforce
+limits: {requests_per_minute: null, user_requests_per_minute: null, concurrent: 4, max_chars: 20000, max_tokens: 512, timeout_s: 120}
+audit: {folder: logs, retention_days: 30}

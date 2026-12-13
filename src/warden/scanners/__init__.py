@@ -1,7 +1,6 @@
-"""Scanner registry: settings name scanners by these keys (WARDEN_INPUT_SCANNERS=heuristics,classifier)."""
+"""Scanner registry: the policy file names scanners by these keys."""
 from collections.abc import Callable
 
-from warden.config import settings
 from warden.core import OutputScanner, Redactor, Scanner
 from warden.scanners.heuristics import HeuristicScanner
 from warden.scanners.output import LeakScanner, LinkSanitizer, SecretScanner
@@ -23,7 +22,7 @@ def _pii() -> Redactor:
 
 INPUT: dict[str, Callable[[], Scanner]] = {"heuristics": HeuristicScanner, "classifier": _classifier}
 OUTPUT: dict[str, Callable[[], OutputScanner]] = {"leak": LeakScanner, "secrets": SecretScanner}
-REDACT: dict[str, Callable[[], Redactor]] = {"pii": _pii, "links": lambda: LinkSanitizer(settings.link_hosts)}
+REDACT: dict[str, Callable[..., Redactor]] = {"pii": _pii, "links": LinkSanitizer}
 
 
 def build[T](names: str, registry: dict[str, Callable[[], T]]) -> list[T]:

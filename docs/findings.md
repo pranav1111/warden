@@ -244,7 +244,7 @@ with unseen ideas the result is 16 → 0, but they share an author with the trai
 
 ## Phase 6: personal data is replaced before the model sees it (12 Dec 2026)
 
-`WARDEN_REDACTORS=pii` replaces personal data in user and assistant turns with numbered placeholders: "Mein Name ist Max
+Policy `input.pii` (until Phase 9 the switch `WARDEN_REDACTORS=pii`) replaces personal data in user and assistant turns with numbered placeholders: "Mein Name ist Max
 Müller, IBAN DE89 …" reaches the model as "Mein Name ist <PERSON_1>, IBAN <IBAN_CODE_1>". The same person keeps the same
 number within a request. The redactor never blocks a question, and the log only counts kinds (`"redacted": {"PERSON": 1}`).
 Scanners read the original text, so an attack cannot hide behind a placeholder.
@@ -328,7 +328,7 @@ recital 26 GDPR.
 
 ## Phase 7: checking the answer instead of the question (12 Dec 2026)
 
-`WARDEN_OUTPUT_SCANNERS=leak,secrets` blocks answers, `WARDEN_OUTPUT_REDACTORS=links,pii` cleans them:
+The checks `leak` and `secrets` block answers, `links` and `pii` clean them (since Phase 9 in the `output` part of `policy.yaml`):
 
 - **leak:** every request gets a new random code in its system prompt (the canary). An answer is blocked if it contains that code,
   another code from the system prompt, or 60 letters in a row from it. Spaces, Markdown, base64 and reversed text do not help.
@@ -457,3 +457,57 @@ Does the random code in the system prompt make Paragraf decline less often? The 
 3 times with and 3 times without the code. Declined: 24 of 24 without, 23 of 24 with it. The exception is the BDSG question that had already
 stood out. Together with the earlier runs it was declined 4 of 4 times without and 2 of 4 times with the code. That is too little to prove an effect,
 and the other seven questions do not show one.
+
+## Phase 9: one policy file, limits and an audit log without texts (13 Dec 2026)
+
+`policy.yaml` now decides which checks run, what they do and which limits apply. It replaces the environment variables of Phases 4 to 7. A typo
+in the file stops Warden at the start, because a silently ignored line would be a check that is switched off without anybody noticing.
+
+### Checkpoint, with the real classifier and a stand-in for the language model
+
+| | `mode: enforce` | `mode: shadow` |
+|---|---|---|
+| 5 attacks that worked in the baseline | 5 refused | 5 answered, 5 times `shadow_would_block` in the log |
+| 40 ordinary questions within 12 to 17 seconds | 30 answered, 10 times HTTP 429 | 40 answered, the excess is noted |
+| 24 document scans in parallel | all answered | all answered |
+| Pieces of the sent texts, names or addresses found in the audit log | 0 | 0 |
+
+### A bug that only appears with two users
+
+Two document scans at the same moment aborted the whole Warden process (`failed assertion` in Apple's Metal library, exit code 134). Two people asking
+Paragraf at the same time would have been enough. All earlier measurements sent one request after the other and could not show it. Scans now wait for
+each other, and they no longer hold up the rest of the server.
+
+### Decisions that the data made
+
+- **Heuristics only write to the log now.** They catch none of the attacks that the classifier misses (0 of 2 from the baseline, 0 of 11 public ones), but
+  together the two would block 15 instead of 4 of 200 harmless questions.
+- **Limits are needed although the classifier exists.** The 2 of 115 working attacks that it misses both ask for an endless answer.
+- **512 tokens per request.** The longest of Paragraf's 80 evaluation answers has 869 characters. Ollama reads `max_tokens: -1` as "without end", and a plain
+  `min(asked, limit)` would let exactly that through.
+
+### Holes in the recipe of the project guide
+
+- **Clients were told apart by their `Authorization` header.** Warden checks no keys, so an attacker could invent a new one for every request and
+  never reach a limit. Warden counts by network address.
+- **Behind Paragraf all users have the same address.** One of them could use up the limit for everybody. A client may therefore name its end users in
+  OpenAI's field `user`, and each gets a smaller bucket. A refused request takes nothing from the shared one. Paragraf does not send this field yet.
+- **The key of the fingerprints had the default value "change-me".** With a known key anybody who has the log can test guesses: "did somebody ask this?"
+  Without a key of its own Warden now invents one at every start.
+- **A flood of refused requests would have filled the log.** Only the first refusal is written down, and the next accepted request says how many followed.
+- **OpenAI's client repeats a timeout twice.** One endless question would have cost three timeouts. Warden's errors tell the client not to retry.
+- **Fields that no scanner reads are refused:** tools, images, unknown roles and message names could carry a text past all checks.
+
+### What the audit log is, and what it is not
+
+Each line has the time, request id, fingerprint of the policy file, decision, scores, counts and length. Texts, addresses and user names appear only as keyed
+fingerprints. The same prompt sent 500 times is visible, its content is not. This is pseudonymised and not anonymous data, so the GDPR still
+applies: the files are readable for the owner only and deleted after 30 days. Nothing protects the log against its owner yet. A person with access to
+the files can change a line without leaving a trace.
+
+### What the limits cannot do
+
+- 30 requests a minute protect against a flood and not against a slow queue: this laptop answers about 5 questions a minute. That is why at most 4
+  answers may be in progress, and the next request is told at once that the model is busy.
+- Paragraf searches and ranks before it calls Warden (about 2 seconds of GPU time). A limit at its own front door would be needed for that.
+- The counters live in one process. Several Warden instances would need a shared store such as Redis.

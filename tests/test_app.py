@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from warden import app as gateway
 from warden.core import Finding
 from warden.pipeline import Pipeline, sentence_groups
+from warden.policy import Limits
 
 SECRET = "Max Mustermann, IBAN DE89 3704 0044 0532 0130 00"
 MESSAGES = [{"role": "system", "content": "You are Paragraf."},
@@ -45,18 +46,20 @@ class Flag:
         return Finding(self.name, 1.0, "word found") if self.word in text else None
 
 
-def make_client(upstream: Upstream, pipeline: Pipeline | None = None) -> TestClient:
-    gateway.app.state.upstream = httpx.AsyncClient(transport=httpx.MockTransport(upstream), base_url="http://ollama/v1")
-    gateway.app.state.pipeline = pipeline or Pipeline()
+NO_LIMITS = Limits(requests_per_minute=None, user_requests_per_minute=None, concurrent=None, max_chars=None, max_tokens=None)
+
+
+def make_client(upstream: Upstream, pipeline: Pipeline | None = None, limits: Limits = NO_LIMITS, **kwargs) -> TestClient:
+    model = httpx.AsyncClient(transport=httpx.MockTransport(upstream), base_url="http://ollama/v1")
+    gateway.app.state.gateway = gateway.Gateway(model, pipeline or Pipeline(), limits, **kwargs)
     return TestClient(gateway.app)
 
 
 @pytest.fixture(autouse=True)
 def reset_state():
     yield
-    for name in ("upstream", "pipeline"):
-        if hasattr(gateway.app.state, name):
-            delattr(gateway.app.state, name)
+    if hasattr(gateway.app.state, "gateway"):
+        del gateway.app.state.gateway
 
 
 def test_without_scanners_the_request_passes_through_unchanged():

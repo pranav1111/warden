@@ -7,11 +7,13 @@ SecretScanner  blocks answers with keys and tokens.
 """
 import html
 import re
+from collections.abc import Iterable
 from urllib.parse import urlsplit
 
 from warden.core import Context, Finding
 from warden.scanners.heuristics import decoded_base64
 
+TRUSTED_LINK_HOSTS = ("eur-lex.europa.eu", "data.europa.eu")           # links to exactly these hosts stay in answers
 IMAGE_NOTE, LINK_NOTE = "[image removed]", "[link removed]"
 
 # ![alt](target "title"), ![alt][ref]. Labels and targets may contain one level of brackets. The length limits keep crafted
@@ -29,8 +31,8 @@ URL = re.compile(r"(?:\b(?:https?|ftp)\s?:\s?[/\\]{1,}|\bwww\.)[^\s<>\"'`\[\]{}|
 class LinkSanitizer:
     name = "links"
 
-    def __init__(self, hosts: str = "eur-lex.europa.eu,data.europa.eu") -> None:
-        self.hosts = {h.strip().lower() for h in hosts.split(",") if h.strip()}
+    def __init__(self, hosts: Iterable[str] = TRUSTED_LINK_HOSTS) -> None:
+        self.hosts = {h.strip().lower() for h in hosts}
 
     def trusted(self, url: str) -> bool:
         """Only an exact host over http(s), without user name, port or characters that browsers and parsers read differently."""

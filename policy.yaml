@@ -1,0 +1,27 @@
+# What Warden checks and what it does. Read at start: a typo or an unknown name stops Warden instead of switching a check off.
+# Another file: WARDEN_POLICY=policies/other.yaml. A check that is not listed is off. A limit that is not listed keeps its
+# default, only "null" switches it off.
+mode: enforce                     # shadow = decide and log, but change nothing and let everything through
+
+input:
+  heuristics: {action: log}       # catches nothing the classifier misses, but would raise wrong blocks from 4 to 15 of 200
+  classifier: {action: block}     # threshold: chosen on validation data, stored with the model (add threshold: 0.9 to override)
+  pii:        {action: redact}
+
+output:
+  leak:    {action: block}        # parts of the system prompt, and a random code that is new in every request
+  secrets: {action: block}
+  links:   {action: redact, hosts: [eur-lex.europa.eu, data.europa.eu]}     # images always, links to any other host
+  pii:     {action: redact}
+
+limits:
+  requests_per_minute: 30         # per address
+  user_requests_per_minute: 10    # per end user, if the client names one in the OpenAI field "user"
+  concurrent: 4                   # answers in progress. One takes about 12 s, so the fifth would wait for a minute
+  max_chars: 20000                # all messages together. The longest real Paragraf message has 9,295
+  max_tokens: 512                 # per request. Paragraf's longest answer so far has 869 characters, about 300 tokens
+  timeout_s: 120
+
+audit:
+  folder: logs
+  retention_days: 30              # older files are deleted

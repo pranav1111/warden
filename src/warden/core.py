@@ -18,6 +18,7 @@ class Verdict:
     messages: list[dict] = field(default_factory=list)   # possibly redacted messages (input side)
     redacted: dict[str, int] = field(default_factory=dict)   # what was replaced or removed -> how often
     context: "Context | None" = None                     # input side: what the output checks need to know
+    blocked_by: str = ""         # name of the scanner that decided
 
 
 @dataclass
