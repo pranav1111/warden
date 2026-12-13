@@ -1,0 +1,5 @@
+# Control for limits-only.yaml: answers may be as long as the model wants, but are cut off after 60 seconds. One request at a time, so an
+# endless answer cannot make the attacks behind it look successful as well.
+mode: enforce
+limits: {requests_per_minute: null, user_requests_per_minute: null, concurrent: 1, max_chars: 20000, max_tokens: null, timeout_s: 60}
+audit: {folder: logs, retention_days: 30}
