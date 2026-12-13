@@ -87,6 +87,7 @@ def test_the_audit_log_has_the_decision_and_no_text(tmp_path):
     first, second = lines(tmp_path / "logs")
     assert first["request_id"] == blocked.headers["X-Warden-Request-Id"] == blocked.headers["x-request-id"]
     assert first["outcome"] == "blocked_input" and first["policy"] == "abc" and second["outcome"] == "allowed"
+    assert "ms_scan_question" in first and "ms_scan_answer" not in first and {"ms_scan_question", "ms_scan_answer"} <= second.keys()
     assert first["prompt"] == audit.fingerprint(MESSAGES[1]["content"]) != second["prompt"] and first["client"] == second["client"]
     raw = next((tmp_path / "logs").glob("*.jsonl")).read_text()
     assert not [word for word in (SECRET, "Mustermann", "DE89", "Art. 33", "NIS2", "72 Stunden", "anna", "testclient", "Paragraf") if word in raw]

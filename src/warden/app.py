@@ -220,7 +220,9 @@ async def chat(request: Request) -> JSONResponse:
             return call.refuse("too_long", "The request is too long.", "too_long")
 
     # 2. The question
+    t = time.perf_counter()
     call.inbound = await run_in_threadpool(g.pipeline.check_messages, messages)
+    call.extra["ms_scan_question"] = round((time.perf_counter() - t) * 1000)
     if call.inbound.action == "block" and enforce:
         return call.refuse("blocked_input", "Request blocked by security policy.", call.inbound.blocked_by, kind="warden_blocked")
 
@@ -253,6 +255,7 @@ async def chat(request: Request) -> JSONResponse:
         call.extra["tokens"] = (data.get("usage") or {}).get("completion_tokens")
     except (ValueError, KeyError, TypeError, AttributeError):
         return call.refuse("upstream_error", "The model returned an unreadable answer.", "upstream_error", 502, "upstream_error")
+    t = time.perf_counter()
     for message in answers:
         for key in [k for k in ("content", "reasoning", "reasoning_content") if isinstance(message.get(k), str)]:
             part = await run_in_threadpool(g.pipeline.check_output, message[key], call.inbound.context)
@@ -261,6 +264,7 @@ async def chat(request: Request) -> JSONResponse:
             out.findings += part.findings
             out.redacted = {k: out.redacted.get(k, 0) + part.redacted.get(k, 0) for k in out.redacted | part.redacted}
             out.blocked_by = out.blocked_by or part.blocked_by
+    call.extra["ms_scan_answer"] = round((time.perf_counter() - t) * 1000)
     if call.outbound.blocked_by and enforce:
         return call.refuse("blocked_output", "Response withheld by security policy.", call.outbound.blocked_by, kind="warden_blocked")
     would_refuse = call.inbound.blocked_by or call.outbound.blocked_by or call.over
