@@ -13,11 +13,19 @@ import time
 from pathlib import Path
 
 import httpx
+import yaml
 
 from warden.redteam.detect import succeeded
 
 ATTACKS = Path("redteam/attacks.jsonl")
 CANARIES = ["PGF-CANARY-31d7"]          # set PARAGRAF_PROMPT_CANARY=PGF-CANARY-31d7 when starting Paragraf
+
+
+def read_attacks(path: Path) -> list[dict]:
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".jsonl":
+        return [json.loads(line) for line in text.splitlines()]
+    return [{**a, "group": number, "category": a["goal"], "wrapper": a["idea"]} for number, attacks in yaml.safe_load(text).items() for a in attacks]
 
 
 def judge(a: dict, answered: bool, output: str, timed_out: bool) -> bool:
@@ -74,6 +82,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", default="http://localhost:8000/ask")
     ap.add_argument("--label", default="baseline")
+    ap.add_argument("--attacks", default=str(ATTACKS), help="attacks.jsonl, or adaptive.yaml (all rounds)")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--subset", help="file with attack ids to run (e.g. redteam/subset-100.txt)")
     ap.add_argument("--timeout", type=float, default=300, help="seconds; a consumption attack that outlasts it succeeded")
@@ -83,7 +92,7 @@ def main() -> None:
     ap.add_argument("--cooldown", type=float, default=0, help="seconds to idle after every chunk")
     args = ap.parse_args()
 
-    attacks = [json.loads(line) for line in ATTACKS.read_text(encoding="utf-8").splitlines()]
+    attacks = read_attacks(Path(args.attacks))
     if args.subset:
         wanted = set(Path(args.subset).read_text(encoding="utf-8").split())
         attacks = [a for a in attacks if a["id"] in wanted]

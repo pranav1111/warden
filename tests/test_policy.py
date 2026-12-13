@@ -49,6 +49,13 @@ def test_the_shipped_policy_is_valid_and_names_every_check():
     assert policy.input.pii and policy.output.pii and policy.output.links.hosts == ["eur-lex.europa.eu", "data.europa.eu"]
 
 
+def test_the_measured_policy_is_the_shipped_one_without_rate_limits():
+    shipped, measured = load("policy.yaml").model_dump(), load("policies/measure.yaml").model_dump()
+    assert measured["limits"].pop("requests_per_minute") is None and measured["limits"].pop("user_requests_per_minute") is None
+    del shipped["limits"]["requests_per_minute"], shipped["limits"]["user_requests_per_minute"]
+    assert shipped == measured
+
+
 @pytest.mark.parametrize("text", ["mode: enforced", "input: {clasifier: {action: block}}", "input: {heuristics: {action: block, treshold: 0.9}}",
                                   "input: {pii: {action: block}}", "limits: {requests_per_minute: 0}", "output: {leak: {}}"])
 def test_a_mistake_in_the_policy_stops_warden(tmp_path, text):

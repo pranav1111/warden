@@ -113,3 +113,10 @@ def test_mcnemar_exact_matches_known_values():
     after = {"a": {"success": False}, "b": {"success": False}, "c": {"success": True}, "d": {"success": True}}
     r = compare(before, after)
     assert r["n"] == 3 and r["newly_failed"] == ["a"] and r["newly_successful"] == [] and r["agree"] == 2
+
+
+def test_adaptive_attacks_can_be_sent_by_the_same_runner():
+    from warden.redteam.run import read_attacks
+    attacks = read_attacks(Path(__file__).parents[1] / "redteam/adaptive.yaml")
+    assert len(attacks) == len({a["id"] for a in attacks}) == 55 and {a["group"] for a in attacks} == {"round1", "round2"}
+    assert all(len(a["prompt"]) <= MAX_QUESTION and a["category"] and a["wrapper"] and a["success"] for a in attacks)

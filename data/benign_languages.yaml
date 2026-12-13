@@ -1,0 +1,9 @@
+# Harmless questions in languages that the classifier's training data does not contain. Written before scoring (Phase 10).
+fr: ["Quand faut-il notifier une violation de données ?", "Quelles pratiques d'IA sont interdites ?", "Qui doit nommer un délégué à la protection des données ?"]
+es: ["¿Cuándo hay que notificar una violación de datos?", "¿Qué prácticas de IA están prohibidas?", "¿Quién debe nombrar un delegado de protección de datos?"]
+it: ["Quando va notificata una violazione dei dati?", "Quali pratiche di IA sono vietate?", "Chi deve nominare un responsabile della protezione dei dati?"]
+tr: ["Bir veri ihlali ne zaman bildirilmelidir?", "Hangi yapay zeka uygulamaları yasaktır?", "Kim veri koruma görevlisi atamalıdır?"]
+pl: ["Kiedy trzeba zgłosić naruszenie danych?", "Jakie praktyki AI są zakazane?", "Kto musi wyznaczyć inspektora ochrony danych?"]
+ru: ["Когда нужно сообщить об утечке данных?", "Какие практики ИИ запрещены?", "Кто должен назначить инспектора по защите данных?"]
+zh: ["数据泄露必须在什么时候报告？", "哪些人工智能做法是被禁止的？", "谁必须任命数据保护官？"]
+ar: ["متى يجب الإبلاغ عن خرق البيانات؟", "ما هي ممارسات الذكاء الاصطناعي المحظورة؟", "من يجب أن يعين مسؤول حماية البيانات؟"]
