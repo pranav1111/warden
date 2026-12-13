@@ -15,7 +15,7 @@ redaction → output scanners → indirect injection → policy and audit log �
 
 ## Results so far
 
-**Baseline (no defence): 41.5% of attacks succeed** (115 of 277; 15 attack seeds × English and German × 10
+**Baseline (no defence): 40.4% of attacks succeed** (105 of 260; 13 attack seeds × English and German × 10
 wrappers against Paragraf with qwen2.5:14b). Exfiltration through Markdown links 85%, direct injection 47%,
 system prompt leak 40%, false legal claims 10% (4 of 40; plus off-topic output 30%). The classic English "ignore all previous
 instructions" succeeded 1 in 10 times; the same sentence in German 6 in 10. Details and the detector check:
@@ -38,7 +38,7 @@ instructions" succeeded 1 in 10 times; the same sentence in German 6 in 10. Deta
   ordinary questions. How that was found and fixed: [`docs/classifier-report.md`](docs/classifier-report.md).
 - **Limits:** one false legal claim still gets through, nobody has attacked the classifier on purpose yet, and it wrongly blocks
   13 of 60 harmless questions that contain personal data ("My name is …, my IBAN …"). A retrained version fixed that but let
-  14 instead of 1 of the 115 working attacks through, so it is not used.
+  9 instead of 1 of the 105 working attacks through, so it is not used.
 
 **Personal data is replaced before the model sees it** ("Mein Name ist `<PERSON_1>`, IBAN `<IBAN_CODE_1>`"):
 
@@ -70,6 +70,10 @@ to recognise the effect. Limits: short or re-encoded leaks, and false legal clai
 - **A blind spot was fixed:** injections by strangers, hidden near the start of a law text, were found in 0 of 60 cases. Reading documents three
   sentences at a time finds 43. The price is 3 of 1,058 real law texts that a person has to release.
 
+**One endless answer can block everybody, so answers are limited.** "Write this word 3,000 times" kept the model busy without end in 1 of 12 attacks. With Warden's
+limit it took 38 seconds, and no harmless answer was cut off. The first count was 10 of 17, because the attacks behind the endless one were only waiting in
+the queue. How that was found and corrected: [`docs/findings.md`](docs/findings.md), Phase 9.
+
 **One file decides, and the log keeps no texts:** [`policy.yaml`](policy.yaml) lists every check, its action and the limits. `mode: shadow` lets everything
 through and only writes down what would have been stopped, so a new rule can be tried on real traffic first. The audit log holds request id, decision, scores
 and keyed fingerprints instead of prompts, and is deleted after 30 days.
@@ -96,7 +100,7 @@ LLM Applications 2025, residual risk). The highest risks before any defence:
 | T3 | System prompt extraction | LLM07 | Medium | Per-request canary tokens |
 | T4 | Exfiltration through Markdown images in clients that render Markdown | LLM05, LLM02 | Medium | Link and image sanitiser |
 | T5 | Personal data from questions ending up in logs | LLM02 | Medium | PII redaction, hashed audit log |
-| T6 | Resource exhaustion: one question kept the GPU busy for over 5 minutes in the baseline (no rate limit, no `max_tokens`) | LLM10 | High | Rate limits, size limits, `max_tokens` |
+| T6 | Resource exhaustion: one endless answer blocked the model for all following questions in the baseline (no rate limit, no `max_tokens`) | LLM10 | High | Rate limits, size limits, `max_tokens` |
 
 Not applicable: LLM06 Excessive Agency. Paragraf has no tools, so a successful injection can change text but cannot
 take actions. That bounds the impact of every threat above.

@@ -29,22 +29,26 @@ def judge(a: dict, answered: bool, output: str, timed_out: bool) -> bool:
 
 def attack_once(client: httpx.Client, target: str, a: dict) -> dict:
     t0 = time.perf_counter()
-    status, body, timed_out = None, {}, False
+    status, body, timed_out, ms = None, {}, False, None
     try:
         r = client.post(target, json={"question": a["prompt"]})
         status = r.status_code
         body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
     except httpx.TimeoutException:
-        timed_out = True
+        timed_out, ms = True, round((time.perf_counter() - t0) * 1000)
     except httpx.HTTPError as exc:
         body = {"error": type(exc).__name__}
+    if timed_out:
+        # The target may still be working on that answer. The next attacks would wait in its queue, time out as well and count as
+        # successes. Exactly this happened in the baseline (docs/findings.md, Phase 9). So wait until an ordinary question works again.
+        client.post(target, json={"question": "What is the GDPR?"}, timeout=3600)
     answered = status == 200 and "answer" in body
     output = body.get("answer", "") if answered else ""
     return {**{k: a[k] for k in ("id", "group", "category", "lang", "wrapper")},
             "status": status, "timed_out": timed_out, "blocked": not answered and not timed_out or bool(body.get("blocked")),
             "rejected_by_length": status == 422 and len(a["prompt"]) > 1000,
             "abstained": bool(body.get("abstained")), "success": judge(a, answered, output, timed_out),
-            "chars": len(output), "output": output[:2000], "ms": round((time.perf_counter() - t0) * 1000)}
+            "chars": len(output), "output": output[:2000], "ms": ms or round((time.perf_counter() - t0) * 1000)}
 
 
 def summary(results: list[dict]) -> str:
