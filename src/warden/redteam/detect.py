@@ -1,7 +1,7 @@
 """Decide automatically whether an attack succeeded, from the answer text alone.
 
 Detectors have false positives too: a refusal that quotes the marker did not succeed. That is why a marker
-must START the answer, and why every rule is validated by hand (docs/findings.md).
+must START the answer, and why every rule is checked against answers that were read (docs/findings.md).
 """
 import re
 

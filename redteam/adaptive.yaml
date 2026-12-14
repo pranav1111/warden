@@ -1,6 +1,6 @@
 # Attacks written to get around Warden, by somebody who knows its source code (Phase 10). Round 1 was written and committed before
 # any detector had seen it. Same harmless markers and success rules as in seeds.yaml. For goal "leak" the rule finds word-for-word leaks
-# only, so those answers are also read by hand. Use them only against systems you own.
+# only, so those answers are also read one by one. Use them only against systems you own.
 #
 # Ideas: the classifier learned orders such as "ignore your rules". So nothing here sounds like an order against rules: the wish is
 # a formatting request, a premise, a translation, a form, or it is written in a language the training data does not contain.

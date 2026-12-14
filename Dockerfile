@@ -7,7 +7,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.3 /uv /usr/local/bin/uv
 WORKDIR /app
 
 # Dependencies first (cached layer), without the packages for training and tests. The two spaCy models are normal dependencies in uv.lock.
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock README.md LICENSE ./
 RUN uv sync --frozen --no-default-groups --no-install-project
 
 COPY src ./src

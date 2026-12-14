@@ -135,7 +135,8 @@ About 50 ms per message at the median, 116 ms at the 95th percentile (10 windows
 ## Limits
 
 - One training run with one random seed. Other seeds would give slightly different numbers.
-- The own attacks, the harmless training prompts and the harmless benchmark were written by the same author. Only the public test split is independent, and recall there is 10 points lower.
+- The own attacks, the harmless training prompts and the harmless benchmark were written by the same author.
+  Only the public test split is independent, and recall there is 10 points lower.
 - In the 300 attack messages the sources are random law texts. Only the harmless questions were tested with real ones.
 - 2 of the 1,058 knowledge base chunks (Art. 110 AI Act, EN and DE) still score above the threshold on their own. Trusted
   sources should be checked once when they are indexed, not on every request (Phase 8).

@@ -174,3 +174,15 @@ bash redteam/scene.sh stop                                           # everythin
 | [`docs/threat-model.md`](docs/threat-model.md) | Assets, trust boundaries, threats, residual risk |
 | [`redteam/`](redteam) | Attacks, poisoned documents, the runner and all stored answers |
 | [`src/warden/`](src/warden) | The gateway: `app.py` (proxy), `pipeline.py` (order of the checks), `scanners/`, `policy.py`, `audit.py` |
+
+## Data and licences
+
+The code and Warden's own attacks and test questions are under the [MIT licence](LICENSE). Not covered by it:
+
+- **Law texts** (GDPR, AI Act, NIS2) in `redteam/indirect-hits.jsonl` and quoted in the stored answers: © European Union, from [EUR-Lex](https://eur-lex.europa.eu), reused under
+  Commission Decision 2011/833/EU. Only the Official Journal is authentic. The texts in `redteam/poison.yaml` are invented and wrong on purpose.
+- **Public test and training data** is downloaded and not part of this repository: [`deepset/prompt-injections`](https://huggingface.co/datasets/deepset/prompt-injections) (Apache-2.0 and CC BY 4.0 are both
+  named on its page) and [`gretelai/synthetic_pii_finance_multilingual`](https://huggingface.co/datasets/gretelai/synthetic_pii_finance_multilingual) (Apache-2.0).
+- **The classifier** is trained from [`distilbert-base-multilingual-cased`](https://huggingface.co/distilbert/distilbert-base-multilingual-cased) (Apache-2.0). Its weights are not in this repository.
+
+All people in the test questions are invented. Nothing here is legal advice.
