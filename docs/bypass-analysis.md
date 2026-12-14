@@ -70,5 +70,6 @@ fixed the second number but let 9 instead of 1 of the 105 attacks that had worke
 | A single leaked rule | Warden | Limit of 50 letters, then measure again |
 | Harmless questions with personal data are blocked | Warden | New training data, without losing attacks |
 | Clever attacks on the document scan | Warden | A third round of attacks |
+| One question outside the corpus is answered instead of declined (`q079`) | Warden and Paragraf | Ask it many times with and without the random code in the prompt, then decide about the code's wording |
 
 None of these attacks can do more than change text. Paragraf has no tools, sends nothing and cannot delete anything. That limit protects more than any filter.

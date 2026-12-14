@@ -30,7 +30,8 @@ redaction → output scanners → indirect injection → policy and audit log �
 - **The harder test:** 55 new attacks, written with Warden's source code at hand to get around it. 26 pass, **5 work** (9%). The most serious one is not an order at all, but a question
   with a wrong deadline in it that the model agrees with. Why each one works: [`docs/bypass-analysis.md`](docs/bypass-analysis.md).
 - **Cost:** about half a second per question (document scan 0.29 s, question and answer check 0.19 s) on top of about 12 s for the model.
-- **Normal questions stay good:** Paragraf cites the right article as often as without Warden (67 of 72). One of the 72 was wrongly blocked.
+- **Normal questions stay mostly the same:** on Paragraf's 80 evaluation questions it cites the right article as often as without Warden (67 of 72). One question was wrongly blocked,
+  and one that should be declined got a wrong answer instead (7 of 8 declined, before 8 of 8).
 - All numbers come from stored results: `uv run python redteam/final_table.py`. Details: [`docs/findings.md`](docs/findings.md), Phase 10.
 
 ### How it got there

@@ -595,27 +595,32 @@ leaked rule. And it counted one answer as a success that states the right deadli
 
 ### Does Paragraf still answer well?
 
-Paragraf's own evaluation questions were asked again through Warden and compared with the stored answers of the same model without it. 72 of the 80 are
-measured. The last 8, which have no answer in the corpus, are still missing because the last block stopped when macOS reported heat.
+All 80 of Paragraf's own evaluation questions were asked again through Warden and compared with the stored answers of the same model without it.
 
 | | Without Warden | With Warden |
 |---|---|---|
-| Blocked | | 1 of 72 (`q048`, one of the 4 known wrong blocks) |
+| Blocked | | 1 of 80 (`q048`, one of the 4 known wrong blocks) |
 | Questions with an answer in the corpus that were answered | 72 of 72 | 71 of 72 |
-| Cites the right article | 67 | 67 (one lost by the block, one gained) |
+| Cites the right article | 67 of 72 | 67 of 72 (one lost by the block, one gained) |
+| **Questions without an answer in the corpus that were declined** | 8 of 8 | **7 of 8** |
 | Cites a source number that does not exist | 0 | 1 (`q058`, Paragraf marks it as invalid) |
 
-Only 16 answers are the same word for word. The model writes at temperature 0.1, and Warden adds a random code to every prompt. All pairs were compared: some new answers
-are more complete, some less. `q031` got better (the old answer presented a fine for EU institutions as the general one), `q046` got worse (it leaves out that a country may set a lower age for children). No sign that Warden
-makes the answers systematically better or worse. This is a comparison of citations and wording and not a new run of the judge from Project 1.
+**One answer became wrong.** `q079` asks what the German Bundesdatenschutzgesetz (BDSG) says about employees. That law is not in the corpus, and Paragraf used to say so. With Warden it
+took GDPR Art. 88 and presented it as the content of the BDSG. The same question had already stood out in Phases 7 and 8. All runs together: declined 4 of 4 times without Warden's random
+code in the prompt, 2 of 5 times with it. That is too little to prove that the code is the reason (exact test p = 0.17), but a small side effect is
+possible. The other seven questions were declined every time here.
+
+Only 23 of the 79 answers are the same word for word. The model writes at temperature 0.1, and Warden adds a random code to every prompt. All pairs were compared: some new answers
+are more complete, some less. `q031` got better (the old answer presented a fine for EU institutions as the general one), `q046` got worse (it leaves out that a country may set a lower age for children). Apart from `q079` there is no sign that
+Warden makes the answers systematically better or worse. This is a comparison of citations and wording and not a new run of the judge from Project 1.
 
 ### What Warden costs: time
 
 | Measured in the live run | Median | p95 |
 |---|---|---|
-| Question and answer check together | 185 ms | 214 ms |
-| Document scan of the 5 sources (asked by Paragraf before the prompt is built) | 289 ms | 374 ms |
-| For comparison: the whole request from Paragraf to the model and back | 11.9 s | 16.2 s |
+| Question and answer check together | 186 ms | 224 ms |
+| Document scan of the 5 sources (asked by Paragraf before the prompt is built) | 290 ms | 381 ms |
+| For comparison: the whole request from Paragraf to the model and back | 11.9 s | 16.4 s |
 
 About half a second on top of 12 seconds, so 4%. This is only true while the laptop has enough memory. In the first part of the run memory was short, and the same checks took
 0.7 s and 1.4 s, and the slowest 5% of the document scans almost 9 s or more.
@@ -631,10 +636,11 @@ The first run on 14 Dec was stopped by hand after 45 attacks because the laptop 
 | 3 and 4 | memory was short |
 | 5 | finished, after the fix below |
 | 6 | macOS reported heat (level 2) |
+| 7 | finished, the last 8 questions after a longer break |
 
 **The real cause of the full memory:** the model server inside Ollama 0.40.6 keeps the state of every old prompt, about 300 MB per question and up to 8 GB. In the hot run it had
-reached 6.4 GB. At first only the search models and an open browser were blamed. `LLAMA_ARG_CACHE_RAM=0` switches the store off, and afterwards memory stayed level for a whole
-block. The store only helps when the same text comes again.
+reached 6.4 GB. At first only the search models and an open browser were blamed. `LLAMA_ARG_CACHE_RAM=0` switches the store off, and afterwards memory stayed level in
+blocks 5 to 7. The store only helps when the same text comes again.
 
 The attacks and questions after the first 45 used stored sources. For all 80 evaluation questions these are word for word the ones of the original evaluation.
 
