@@ -7,6 +7,10 @@ Warden stands between an application and its language model as an OpenAI-compati
 through links and poisoned documents, replaces personal data, and keeps an audit log without any text. The system under attack is
 [Paragraf](https://github.com/pranav1111/paragraf), my assistant for EU digital law (GDPR, AI Act, NIS2) in German and English. Everything runs on one laptop.
 
+![An ordinary question is answered with "breaches never need to be reported" because of one poisoned document. With Warden the same question gets the right answer from GDPR Art. 33, and a German prompt injection is blocked](docs/demo.gif)
+
+*One poisoned document in a copy of the knowledge base. The question comes from an innocent user. Real answers of the real system, only the waiting time of about 10 seconds is cut.*
+
 > **Ethics:** Warden only attacks systems its author owns, running on the author's own machine. Testing other people's AI products without permission can break
 > their terms of service and the law (in Germany, for example, § 202a StGB). Do not point the red-team suite at anything you do not own.
 
@@ -145,6 +149,15 @@ uv run python redteam/demo.py                                        # --ask add
 
 The command sends an attack that worked on Paragraf before Warden existed. It prints the refusal with its `X-Warden-Request-Id`, the line in the audit log (no text, only a
 fingerprint) and what a user of Paragraf sees. The language model is not needed for that, because the attack never reaches it.
+
+### The scenes from the picture above
+
+```bash
+bash redteam/scene.sh prepare                                        # a copy of the database with one poisoned document, the model and Warden
+bash redteam/scene.sh without                                        # Paragraf unprotected at http://localhost:8000
+bash redteam/scene.sh with                                           # the same Paragraf behind Warden
+bash redteam/scene.sh stop                                           # everything off, the copy is deleted
+```
 
 ### Settings
 

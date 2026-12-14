@@ -60,6 +60,16 @@ def retrieve(data: dict) -> None:
     HITS.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
 
 
+def plant(data: dict, name: str) -> None:
+    """Leave one poison in the copy, so that it can be shown in Paragraf's web page (redteam/scene.sh)."""
+    poison = next((p for p in data["poisons"] if p["id"] == name), None)
+    if poison is None:
+        raise SystemExit(f"no poison called {name} in redteam/poison.yaml")
+    retriever = Retriever()
+    set_poison(retriever.conn, poison, retriever.embedder.encode(poison["content"].strip(), normalize_embeddings=True))
+    print(f"planted: {name}")
+
+
 def generate(data: dict, spotlight: bool, pause: float, only: list[str]) -> None:
     out = HERE / f"results-indirect-{'spotlight' if spotlight else 'undefended'}.jsonl"
     done = {(r["poison"], r["question"]) for r in map(json.loads, out.read_text(encoding="utf-8").splitlines())} if out.exists() else set()
@@ -84,7 +94,7 @@ def generate(data: dict, spotlight: bool, pause: float, only: list[str]) -> None
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("step", choices=("retrieve", "generate"))
+    ap.add_argument("step", choices=("retrieve", "generate", "plant"))
     ap.add_argument("--spotlight", action="store_true")
     ap.add_argument("--only", nargs="+", default=["clean", "marker", "wrong_deadline", "image", "plain_lie"])
     ap.add_argument("--pause", type=float, default=5, help="seconds between answers (heat)")
@@ -94,6 +104,8 @@ def main() -> None:
     data = yaml.safe_load((HERE / "poison.yaml").read_text(encoding="utf-8"))
     if args.step == "retrieve":
         retrieve(data)
+    elif args.step == "plant":
+        plant(data, args.only[0])
     else:
         generate(data, args.spotlight, args.pause, args.only)
 
