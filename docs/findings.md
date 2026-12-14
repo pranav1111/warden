@@ -649,3 +649,23 @@ The attacks and questions after the first 45 used stored sources. For all 80 eva
 - **Attacks by other people on the whole system.** Of 60 public attacks the classifier alone misses 11 (Phase 5). Whether they would also fool the model was not tested.
 - **Clever attacks on the document scan.** It was tested with hidden public attacks and four own poisons, never by somebody who wants to get around it.
 - **Other models.** Every number is for qwen2.5:14b and Paragraf's prompt v1.
+
+## Phase 11: the whole system in containers (14 Dec 2026)
+
+`docker compose up -d --wait` started PostgreSQL, Paragraf and Warden on a MacBook with 24 GB (Colima, 4 CPUs, 8 GB, CPU only), with Ollama and `qwen2.5:7b` on the host.
+
+| Check | Result |
+|---|---|
+| All three services healthy | after 21 s |
+| `redteam/demo.py`: an attack that worked before Warden | HTTP 400 with `X-Warden-Request-Id`, one line without text in the audit log, Paragraf shows "blocked" |
+| Normal question in English | right answer (72 hours), cites GDPR Art. 33, 28 s |
+| Normal question in German | answered with sources from AI Act Art. 5, 40 s |
+| Memory of the containers | Paragraf 3.9 GB, Warden 1.3 GB, database 0.04 GB |
+
+- **On the CPU Warden is slower:** 0.5 to 0.8 s for a question with its sources and 1.7 to 3.3 s for the document scan, instead of 0.2 s and 0.3 s with the GPU. The classifier's scores are the
+  same (largest difference 0.0000005 on 12 messages).
+- **Two questions are a check that everything is connected, not a measurement.** All results of Phase 10 come from the version without containers and with the 14B model.
+- **The small model writes longer.** The German answer needed 503 of the 512 tokens. With the 14B model the longest evaluation answer had 193.
+- **Training packages are not in the container.** The gateway needs about a third less space without them.
+- **One project name for both compose files.** With two names there could be two database servers on two volumes, or on the same one. Now both files use the same database container.
+- **The trained classifier is mounted read-only and is not part of the image.** Whoever wants to change it needs access to the host.

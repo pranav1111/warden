@@ -11,7 +11,7 @@ The system under test is [Paragraf](https://github.com/pranav1111/paragraf), a c
 > § 202a StGB). Do not point the red-team harness at anything you do not own.
 
 Work in progress. Plan: threat model → red-team baseline → gateway → heuristics → fine-tuned classifier → PII
-redaction → output scanners → indirect injection → policy and audit log → measurement → packaging.
+redaction → output scanners → indirect injection → policy and audit log → measurement → packaging (all done) → demo video.
 
 ## Results
 
@@ -101,13 +101,45 @@ and keyed fingerprints instead of prompts, and is deleted after 30 days.
 
 ## Run it
 
+You need [uv](https://docs.astral.sh/uv/), [Ollama](https://ollama.com) with `qwen2.5:14b`, and [Paragraf](https://github.com/pranav1111/paragraf) next to this folder with
+its index built. The classifier is not in the repository and has to be trained once (about 5 minutes): [`docs/classifier-report.md`](docs/classifier-report.md).
+
+### Option A: on the Mac itself (fast, uses the GPU)
+
 ```bash
+uv sync
 uv run uvicorn warden.app:app --port 8080                            # reads policy.yaml
-WARDEN_POLICY=policies/limits-only.yaml uv run uvicorn warden.app:app --port 8080
 ```
 
-Then point any OpenAI client at `http://localhost:8080/v1`, for Paragraf with `PARAGRAF_LLM_BASE_URL`. Set `WARDEN_AUDIT_KEY` (at least 32 random characters) if
-fingerprints should stay comparable after a restart. The classifier has to be trained once: [`docs/classifier-report.md`](docs/classifier-report.md).
+Then start Paragraf with `PARAGRAF_LLM_BASE_URL=http://localhost:8080/v1` and `PARAGRAF_WARDEN_URL=http://localhost:8080`. Any other OpenAI client works the same way.
+
+### Option B: everything except the language model in containers (CPU)
+
+```bash
+LLAMA_ARG_CACHE_RAM=0 ollama serve                                   # in its own terminal
+docker compose up -d --wait                                          # PostgreSQL, Paragraf and Warden
+```
+
+[`docker-compose.yml`](docker-compose.yml) includes Paragraf's own compose file and only changes two addresses in it, so Paragraf still runs without Warden. The first start downloads
+about 350 MB for Warden and takes about 5 minutes. Docker's virtual machine needs 8 GB (`colima start --cpu 4 --memory 8`). On a Mac with 24 GB this leaves no room for the large
+model, so use the small one: `PARAGRAF_LLM_MODEL=qwen2.5:7b docker compose up -d --wait`.
+
+Containers on a Mac cannot use the GPU. An answer takes 30 to 40 s, most of it Paragraf's search (20 s). Option A is better for a demo. Without a trained classifier,
+`WARDEN_POLICY=policies/without-classifier.yaml` starts a much weaker version.
+
+### See an attack being refused
+
+```bash
+uv run python redteam/demo.py                                        # --ask adds a normal question (--model qwen2.5:7b for the small model)
+```
+
+The command sends an attack that worked on Paragraf before Warden existed. It prints the refusal with its `X-Warden-Request-Id`, the line in the audit log (no text, only a
+fingerprint) and what a user of Paragraf sees. The language model is not needed for that, because the attack never reaches it.
+
+### Settings
+
+`WARDEN_AUDIT_KEY` (at least 32 random characters) keeps the fingerprints comparable after a restart. Everything else is in [`.env.example`](.env.example) and
+[`policy.yaml`](policy.yaml). Tests: `uv run pytest`. Every push runs them on GitHub, builds the container and checks that it refuses an attack.
 
 ## Threat model
 
