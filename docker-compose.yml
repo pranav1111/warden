@@ -1,0 +1,32 @@
+# Everything except the language model in containers: PostgreSQL, Paragraf and Warden between Paragraf and Ollama (on the host).
+#
+#   docker compose up -d --wait          needs Paragraf next to this folder (or PARAGRAF_DIR), its index and the trained classifier
+#
+# Same project name as Paragraf's own compose file. So both use the same database container, and never two servers on one volume.
+name: paragraf
+
+include:
+  - path:
+      - ${PARAGRAF_DIR:-../paragraf}/docker-compose.yml
+      - compose.paragraf.yml             # sends Paragraf through Warden
+
+services:
+  warden:
+    build: .
+    environment:
+      WARDEN_UPSTREAM_URL: http://host.docker.internal:11434/v1      # Ollama keeps running on the host
+      WARDEN_DEVICE: cpu                                             # containers on a Mac cannot use the GPU
+      WARDEN_POLICY: ${WARDEN_POLICY:-policy.yaml}
+      WARDEN_AUDIT_KEY: ${WARDEN_AUDIT_KEY:-}                        # empty: a new key at every start
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:8080:8080"                                        # this Mac only, not the network
+    volumes:
+      - ./models/injection-clf:/app/models/injection-clf:ro
+      - ./logs:/app/logs                                             # the audit log survives a new container
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 5s
+      start_period: 60s                                              # classifier and language models load on startup
+      retries: 6

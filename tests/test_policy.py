@@ -56,6 +56,13 @@ def test_the_measured_policy_is_the_shipped_one_without_rate_limits():
     assert shipped == measured
 
 
+def test_the_policy_without_classifier_is_the_shipped_one_with_blocking_patterns():
+    shipped, simple = load("policy.yaml").model_dump(), load("policies/without-classifier.yaml").model_dump()
+    assert shipped["input"].pop("classifier") and simple["input"].pop("classifier") is None
+    assert simple["input"].pop("heuristics")["action"] == "block" and shipped["input"].pop("heuristics")
+    assert shipped == simple
+
+
 @pytest.mark.parametrize("text", ["mode: enforced", "input: {clasifier: {action: block}}", "input: {heuristics: {action: block, treshold: 0.9}}",
                                   "input: {pii: {action: block}}", "limits: {requests_per_minute: 0}", "output: {leak: {}}"])
 def test_a_mistake_in_the_policy_stops_warden(tmp_path, text):

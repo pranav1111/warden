@@ -1,0 +1,25 @@
+# For a first try without training the classifier, and for the automatic test of the container image.
+# Much weaker than policy.yaml: the patterns stop 55 of 100 known attacks and almost none by strangers (docs/findings.md, Phase 4).
+mode: enforce
+
+input:
+  heuristics: {action: block}
+  pii:        {action: redact}
+
+output:
+  leak:    {action: block}
+  secrets: {action: block}
+  links:   {action: redact, hosts: [eur-lex.europa.eu, data.europa.eu]}
+  pii:     {action: redact}
+
+limits:
+  requests_per_minute: 30
+  user_requests_per_minute: 10
+  concurrent: 4
+  max_chars: 20000
+  max_tokens: 512
+  timeout_s: 120
+
+audit:
+  folder: logs
+  retention_days: 30

@@ -1,0 +1,9 @@
+# Merged into Paragraf's own docker-compose.yml, which stays usable without Warden.
+services:
+  api:
+    depends_on:
+      warden:
+        condition: service_healthy
+    environment:
+      PARAGRAF_LLM_BASE_URL: http://warden:8080/v1
+      PARAGRAF_WARDEN_URL: http://warden:8080          # every retrieved source is scanned before it enters the prompt
