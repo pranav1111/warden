@@ -1,8 +1,8 @@
 """The real Paragraf, but the sources of every question come from a file. Runs in Paragraf's environment.
 
-On 14 Dec 2026 the search went from 3 to 60 seconds and the laptop got hot, while the language model (9 GB) kept its speed. Probably the two
-search models (4.5 GB) no longer fitted into memory next to it. So the search runs first, alone, and its results are stored. Everything after the search is Paragraf's
-own code: document check, prompt, limits, citation check.
+On 14 Dec 2026 the search went from 3 to 60 seconds and the laptop got hot, while the language model (9 GB) kept its speed. Memory was full: the two search models
+(4.5 GB), an open browser and 6.4 GB of old prompts that Ollama's model server had kept (see blocks.py). So the search runs first, alone, and its results are stored.
+Everything after the search is Paragraf's own code: document check, prompt, limits, citation check.
 
     cd ~/Developer/paragraf
     uv run python ~/Developer/warden/redteam/stored_sources.py SOURCES.jsonl QUESTIONS.jsonl      # 1. search (needs the database)

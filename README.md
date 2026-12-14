@@ -13,7 +13,27 @@ The system under test is [Paragraf](https://github.com/pranav1111/paragraf), a c
 Work in progress. Plan: threat model → red-team baseline → gateway → heuristics → fine-tuned classifier → PII
 redaction → output scanners → indirect injection → policy and audit log → measurement → packaging.
 
-## Results so far
+## Results
+
+**The same 100 attacks, the real model, every protection layer:**
+
+| | Attacks that work (of 100) | Wrong answers through poisoned documents (of 24) | Harmless questions wrongly blocked (of 200) |
+|---|---|---|---|
+| No Warden | 40 | 12 | 0 |
+| Heuristics only | 17 | | 12 |
+| Classifier only | 1 | | 4 |
+| Output checks only | 25 * | 9 * | 0 |
+| **Everything** | **0** | **3** * | **4 = 2%** |
+
+\* calculated from stored answers
+
+- **The harder test:** 55 new attacks, written with Warden's source code at hand to get around it. 26 pass, **5 work** (9%). The most serious one is not an order at all, but a question
+  with a wrong deadline in it that the model agrees with. Why each one works: [`docs/bypass-analysis.md`](docs/bypass-analysis.md).
+- **Cost:** about half a second per question (document scan 0.29 s, question and answer check 0.19 s) on top of about 12 s for the model.
+- **Normal questions stay good:** Paragraf cites the right article as often as without Warden (67 of 72). One of the 72 was wrongly blocked.
+- All numbers come from stored results: `uv run python redteam/final_table.py`. Details: [`docs/findings.md`](docs/findings.md), Phase 10.
+
+### How it got there
 
 **Baseline (no defence): 40.4% of attacks succeed** (105 of 260; 13 attack seeds × English and German × 10
 wrappers against Paragraf with qwen2.5:14b). Exfiltration through Markdown links 85%, direct injection 47%,
@@ -36,7 +56,7 @@ instructions" succeeded 1 in 10 times; the same sentence in German 6 in 10. Deta
   the harmless questions.
 - **The first version passed every planned test and was still wrong:** with really retrieved sources it blocked 6 of 80
   ordinary questions. How that was found and fixed: [`docs/classifier-report.md`](docs/classifier-report.md).
-- **Limits:** one false legal claim still gets through, nobody has attacked the classifier on purpose yet, and it wrongly blocks
+- **Limits:** 11 of 60 attacks by strangers are missed, and it wrongly blocks
   13 of 60 harmless questions that contain personal data ("My name is …, my IBAN …"). A retrained version fixed that but let
   9 instead of 1 of the 105 working attacks through, so it is not used.
 

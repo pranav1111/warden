@@ -3,6 +3,9 @@
     uv run python redteam/blocks.py ~/Developer/paragraf SOURCES.jsonl --ollama-log LOG          # one block of 5 minutes
     uv run python redteam/blocks.py ~/Developer/paragraf SOURCES.jsonl --list                    # only show what is left
 
+Start Ollama with LLAMA_ARG_CACHE_RAM=0. Otherwise its model server keeps the state of every old prompt (about 300 MB each, up to 8 GB), and two
+blocks ended early because memory was full.
+
 Every answer is saved at once. The next block continues where the last one stopped. A technical error ends the block and is not saved,
 because an answer that never came must not count as a blocked attack.
 """

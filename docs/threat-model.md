@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | System | [Paragraf](https://github.com/pranav1111/paragraf) v0.1: cited answers on the GDPR, AI Act and NIS2 (RAG) |
-| Version | 1.2, 26 Oct 2026. 1.0 (25 Oct) was written before any control existed; 1.1 records the fix of F1; 1.2 updates T6 with evidence from the red-team baseline (`docs/findings.md`) |
+| Version | 1.3, 14 Dec 2026. 1.0 (25 Oct) was written before any control existed; 1.1 records the fix of F1; 1.2 updates T6 with evidence from the red-team baseline (`docs/findings.md`); 1.3 puts measured numbers on the residual risk and adds F5 |
 | Method | Data-flow diagram → trust boundaries → STRIDE per data flow → mapped to the OWASP Top 10 for LLM Applications (2025) |
 | Deployment assumed | Single user on their own machine. API, PostgreSQL and Ollama listen on `127.0.0.1` only; no authentication by design |
 | Evidence | Every claim about current behaviour points to Paragraf's code. Checked on 25 Oct 2026 |
@@ -129,17 +129,21 @@ and it is why no threat above is rated as a full system compromise.
 | F2 | No `max_tokens` on the LLM call, and the OpenAI client's defaults apply: 600 s read timeout and **2 retries**, so one question can hold the GPU for about 30 minutes (`generate.py`) | T6 | Set `max_tokens` (six sentences fit in a few hundred), a short timeout and `max_retries=0`. Confirmed by the baseline (finding 7) |
 | F3 | Retrieval models and the LLM are not pinned to a revision or digest | T7 | Pin Hugging Face revisions and the Ollama model digest (Project 3) |
 | F4 | API container runs as root; development database password in `docker-compose.yml` | T10 | Project 3 (hardened image, secrets) |
+| F5 | The model server inside Ollama 0.40.6 keeps the state of old prompts in memory: about 300 MB per new question, up to 8 GB. On a laptop with 24 GB this filled the memory and slowed every check down (Phase 10) | T6 | Start Ollama with `LLAMA_ARG_CACHE_RAM=0`. The store only helps when the same text comes again |
 
 ## 6. Residual risk (after all planned Warden controls)
 
 - **Novel injections will still get through sometimes.** Heuristics and a classifier recognise attacks they resemble.
   A new, well-obfuscated phrasing can bypass both. Impact stays bounded: no tools (LLM06), so the worst case is a
-  wrong *text* answer in one session (T1). The before/after attack success rate (Phase 10) will put a number on this.
+  wrong *text* answer in one session (T1). **Measured (Phase 10):** 0 of 100 fixed attacks work (40 without Warden), but 5 of 55
+  written to get around Warden do, and 26 of the 55 reach the model. The most serious one is a wrong deadline hidden in an
+  ordinary question. See [`bypass-analysis.md`](bypass-analysis.md).
 - **Poisoning through a trusted source** (a compromised official document) would pass an index-time scan if it
-  contains no instruction-like text, for example a subtly wrong number. Only a checksum against an independent copy
+  contains no instruction-like text, for example a subtly wrong number. **Measured:** such a text hijacked 3 of 7 answers
+  (Phase 8). Only a checksum against an independent copy
   (F1) or human review catches that.
 - **False positives are a cost, not a free safety margin.** Every benign legal question that Warden blocks makes the
-  tool worse. Phase 10 measures the false-positive rate on benign questions next to the attack success rate.
+  tool worse. **Measured:** 4 of 200 (2%), but 13 of 60 when the question contains personal data.
 - **Misinformation (T9) is untouched by a gateway.** Warden makes Paragraf harder to manipulate. It does not make
   Paragraf's own answers more complete or correct.
 - **Single-user scope.** No authentication or tenant isolation is modelled. Exposing Paragraf to a network would
